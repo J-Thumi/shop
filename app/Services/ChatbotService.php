@@ -28,6 +28,8 @@ class ChatbotService
         'than', 'over', 'above', 'more', 'between', 'around', 'about', 'best',
         'good', 'cheap', 'cheapest', 'expensive', 'top', 'options', 'option',
         'product', 'products', 'item', 'items', 'thing', 'things', 'script', 'alert',
+        'info', 'information', 'detail', 'details', 'spec', 'specs', 'specification',
+        'specifications', 'describe', 'description', 'feature', 'features', 'tell',
     ];
 
     /**
@@ -52,6 +54,10 @@ class ChatbotService
 
         if ($this->matches($lower, ['thank', 'asante', 'great', 'perfect', 'sawa'])) {
             return $this->result('You are welcome! Anything else you would like me to find for you?');
+        }
+
+        if (preg_match('/\b(more info|more information|details?|tell me (more )?about|specs?|specifications?|features? of|describe)\b/', $lower)) {
+            return $this->productDetail($lower, $context);
         }
 
         if ($this->matches($lower, ['return', 'refund', 'exchange', 'faulty', 'damaged', 'wrong item', 'warranty'])) {
@@ -121,7 +127,7 @@ class ChatbotService
                     ($cheapest ? 'Here are the most affordable options' : 'Here are the premium options').$label.':',
                     $picked,
                     ['Delivery', 'Payment'],
-                    ['category' => $category?->slug]
+                    ['category' => $category?->slug, 'product' => $picked->first()?->slug]
                 );
             }
         }
@@ -141,7 +147,7 @@ class ChatbotService
                 .rtrim(config('app.url'), '/').'/?category='.$category->slug,
                 $products,
                 ['Delivery', 'Payment'],
-                ['category' => $category->slug]
+                ['category' => $category->slug, 'product' => $products->first()?->slug]
             );
         }
 
@@ -190,6 +196,126 @@ class ChatbotService
             .'You can also browse everything here: '.url('/'),
             suggestions: ['Prices', 'Delivery', 'Returns', 'Talk to human']
         );
+    }
+
+
+    /** Rich text detail for "more info / specs / tell me about <product>". */
+    private function productDetail(string $lower, array $context): array
+    {
+        // Strip the intent phrase, prices ("KSh 1,500.00") and currency noise
+        // so a pasted card line like "More info on CCTV Power Supply Unit
+        // 12V 10 Amps KSh 1,500.00 Cctv" still matches the product title.
+        $query = preg_replace('/\b(more info|more information|details?|tell me (more )?about|specs?|specifications?|features? of|describe|on|about)\b/', ' ', $lower);
+        $query = preg_replace('/\b(ksh|kes)\s*[\d,]+(?:\.\d+)?/', ' ', $query);
+        $query = preg_replace('/\b[\d,]{4,}(?:\.\d+)?\b/', ' ', $query);
+        $tokens = $this->tokens($query);
+
+        $product = null;
+        if (! empty($tokens)) {
+            $product = $this->search($tokens)->first();
+        }
+        if (! $product && ! empty($context['product'])) {
+            $product = Product::with('category')->where('slug', $context['product'])->first();
+        }
+        if (! $product) {
+            return $this->result(
+                'Which product would you like more info on? Give me its name — for example "more info on CCTV power supply" — or search first and then ask "more info".',
+                suggestions: ['Prices', 'Delivery', 'Talk to human']
+            );
+        }
+
+        return $this->result(
+            $this->detailText($product),
+            collect([$product]),
+            ['Delivery', 'Payment', 'Talk to human'],
+            ['category' => $product->category?->slug, 'product' => $product->slug]
+        );
+    }
+
+    private function detailText(Product $product): string
+    {
+        $features = is_array($product->features) ? $product->features : [];
+        $featureValue = function (string $key) use ($features) {
+            foreach ($features as $k => $v) {
+                if (is_string($k) && Str::lower($k) === Str::lower($key) && is_scalar($v) && trim((string) $v) !== '') {
+                    return trim((string) $v);
+                }
+                if (is_string($v) && preg_match('/^'.preg_quote($key, '/').'\s*[:\-]\s*(.+)$/i', trim($v), $m)) {
+                    return trim($m[1]);
+                }
+            }
+
+            return null;
+        };
+
+        $lines = [$product->title];
+        if ($product->sale_price && $product->regular_price && (float) $product->sale_price < (float) $product->regular_price) {
+            $save = round((1 - (float) $product->sale_price / (float) $product->regular_price) * 100);
+            $lines[] = 'Price: KSh '.number_format((float) $product->sale_price, 2)
+                .' (was KSh '.number_format((float) $product->regular_price, 2).', save '.$save.'%)';
+        } else {
+            $lines[] = 'Price: KSh '.number_format($this->price($product), 2);
+        }
+        if ($availability = $featureValue('Availability')) {
+            $lines[] = 'Availability: '.$availability;
+        }
+        if ($product->category) {
+            $lines[] = 'Category: '.$product->category->name;
+        }
+        if ($brand = $featureValue('Brand')) {
+            $lines[] = 'Brand: '.$brand;
+        }
+        if ($product->product_id) {
+            $lines[] = 'SKU: '.$product->product_id;
+        }
+
+        $short = $this->cleanText($product->short_description ?? '');
+        $description = $this->cleanText($product->description ?? '');
+        // Imported descriptions often repeat the title/short text up front.
+        foreach ([$product->title, $short] as $prefix) {
+            if ($prefix !== '' && Str::startsWith(Str::lower($description), Str::lower($prefix))) {
+                $description = trim(Str::substr($description, strlen($prefix)), " \t\n\r\0\x0B-–—:");
+            }
+        }
+        if ($short !== '' && ! Str::startsWith(Str::lower($short), Str::lower($product->title))) {
+            $lines[] = $short;
+        }
+        if ($description !== '') {
+            $lines[] = Str::limit($description, 700);
+        }
+
+        $featureLines = [];
+        foreach ($features as $k => $v) {
+            if (! is_scalar($v) || trim((string) $v) === '') {
+                continue;
+            }
+            $label = is_string($k) ? trim($k) : null;
+            if ($label && in_array(Str::lower($label), ['brand', 'sku', 'availability'], true)) {
+                continue;
+            }
+            $value = trim((string) $v);
+            if (preg_match('/^(brand|sku|availability)\s*[:\-]/i', $value)) {
+                continue;
+            }
+            $featureLines[] = '• '.($label ? $label.': ' : '').$value;
+            if (count($featureLines) >= 8) {
+                break;
+            }
+        }
+        if ($featureLines) {
+            $lines[] = "Key features:\n".implode("\n", $featureLines);
+        }
+
+        $lines[] = 'Full details and ordering: '.url('/products/'.$product->slug);
+
+        return implode("\n", $lines);
+    }
+
+    private function cleanText(string $html): string
+    {
+        $text = html_entity_decode(strip_tags($html), ENT_QUOTES, 'UTF-8');
+
+        return trim(preg_replace('/\s+/u', ' ', str_replace("\xc2\xa0", ' ', $text)));
     }
 
     private function humanHandoff(): array

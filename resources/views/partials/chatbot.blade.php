@@ -72,8 +72,8 @@
         wrap.className = mine ? 'flex justify-end' : 'flex justify-start';
         var b = document.createElement('div');
         b.className = mine
-            ? 'max-w-[85%] rounded-2xl rounded-br-sm bg-zinc-950 text-white px-3 py-2'
-            : 'max-w-[85%] rounded-2xl rounded-bl-sm bg-white border border-zinc-200 text-zinc-800 px-3 py-2';
+            ? 'max-w-[85%] rounded-2xl rounded-br-sm whitespace-pre-line bg-zinc-950 text-white px-3 py-2'
+            : 'max-w-[85%] rounded-2xl rounded-bl-sm whitespace-pre-line bg-white border border-zinc-200 text-zinc-800 px-3 py-2';
         b.innerHTML = linkify(esc(text));
         wrap.appendChild(b);
         messages.appendChild(wrap);
