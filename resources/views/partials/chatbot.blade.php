@@ -40,6 +40,17 @@
         </form>
     </section>
 </div>
+<style>
+    .jostech-stage { transition: opacity .25s ease; }
+    .jostech-dots span { animation: jostech-blink 1.2s infinite; opacity: .2; }
+    .jostech-dots span:nth-child(2) { animation-delay: .2s; }
+    .jostech-dots span:nth-child(3) { animation-delay: .4s; }
+    @keyframes jostech-blink { 0%, 80%, 100% { opacity: .2; } 40% { opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) {
+        .jostech-dots span { animation: none; opacity: .7; }
+        .jostech-stage { transition: none; }
+    }
+</style>
 
 <script>
 (function () {
@@ -131,8 +142,20 @@
         if (!text) return;
         bubble(text, true);
         renderChips([]);
-        var typing = bubble('Thinking…', false);
+        var typing = bubble('', false);
         var body = typing.firstChild;
+        body.setAttribute('aria-live', 'polite');
+        body.innerHTML = '<span class="jostech-stage">Understanding your question</span>'
+            + '<span class="jostech-dots" aria-hidden="true"><span>.</span><span>.</span><span>.</span></span>';
+        var stageEl = body.querySelector('.jostech-stage');
+        function setStage(text) {
+            if (!stageEl || started) return;
+            stageEl.style.opacity = '0';
+            setTimeout(function () {
+                stageEl.textContent = text.replace(/…$/, '').replace(/\.+$/, '');
+                stageEl.style.opacity = '1';
+            }, 150);
+        }
         var replyText = '';
         var started = false;
 
@@ -166,7 +189,7 @@
                         var payload;
                         try { payload = JSON.parse(data); } catch (e) { return; }
                         if (event === 'status' && !started) {
-                            body.textContent = payload;
+                            setStage(payload);
                         } else if (event === 'token') {
                             started = true;
                             replyText += payload;

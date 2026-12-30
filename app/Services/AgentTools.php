@@ -63,17 +63,17 @@ class AgentTools
             $fn('get_product_details', 'Full details for one product by slug or name: description, features, price, availability.',
                 ['product' => $str], ['product']),
             $fn('list_categories', 'List product categories with counts and links.', []),
-            $fn('shop_info', 'Retrieve shop policy/knowledge: delivery, pickup, payment, returns, refunds, warranty, contact, terms, privacy. Use for any non-product question.',
+            $fn('shop_info', 'MUST call for delivery, pickup, payment, returns, refunds, warranty, damaged/faulty items, contact, terms, privacy. Answer only from returned passages.',
                 ['query' => $str], ['query']),
             $fn('list_pickup_locations', 'List active pickup locations for ordering.', []),
-            $fn('add_to_cart', 'Add a product (slug or name) to the customer cart.',
+            $fn('add_to_cart', 'MUST call when customer says add, buy or order a named product. Adds it to the cart.',
                 ['product' => $str, 'quantity' => $int], ['product']),
             $fn('view_cart', 'Show current cart items and total.', []),
             $fn('remove_from_cart', 'Remove a product (slug or name) from the cart.',
                 ['product' => $str], ['product']),
             $fn('prepare_order', 'Build an order summary from the cart with customer name, phone, email and pickup location id. Always call this and show the summary BEFORE create_order.',
                 ['customer_name' => $str, 'customer_phone' => $str, 'customer_email' => $str, 'pickup_location_id' => $int, 'customer_note' => $str],
-                ['customer_name', 'customer_phone', 'customer_email', 'pickup_location_id']),
+                ['customer_name', 'customer_phone', 'customer_email']),
             $fn('create_order', 'Place the prepared order. Only call after the customer explicitly confirmed the summary in their latest message.',
                 ['confirmed' => ['type' => 'boolean']], ['confirmed']),
             $fn('get_order_status', 'Check an order by order number plus the phone or email used on the order.',
@@ -115,8 +115,8 @@ class AgentTools
             'count' => $products->count(),
             'products' => $products->map(fn (Product $p) => $this->productSummary($p))->all(),
             'note' => $products->isEmpty()
-                ? 'No matching products. Do not invent any; suggest alternatives or a human.'
-                : 'Explain why each fits; link titles as [Title](url) using the url field exactly.',
+                ? 'No matching products. Do not invent any; say we do not stock that and offer a human.'
+                : 'Copy titles exactly, never rename. If none actually is the item type asked for, say we do not stock that and label these closest alternatives. Explain why each fits; link titles as [Title](url).',
         ];
     }
 
@@ -245,7 +245,12 @@ class AgentTools
         }
         $location = PickupLocation::where('is_active', true)->find((int) ($args['pickup_location_id'] ?? 0));
         if (! $location) {
-            return ['error' => 'Invalid pickup location. Call list_pickup_locations and ask the customer to choose.'];
+            // One active location needs no customer choice; several do.
+            $active = PickupLocation::where('is_active', true)->get();
+            $location = $active->count() === 1 ? $active->first() : null;
+        }
+        if (! $location) {
+            return ['error' => 'Pickup location unclear. Call list_pickup_locations yourself and ask the customer to choose by name.'];
         }
         $details = [
             'customer_name' => trim((string) ($args['customer_name'] ?? '')),

@@ -31,14 +31,14 @@ return [
     */
     'llm_model' => env('LLM_MODEL', 'qwen2.5:3b'),
     'llm_timeout' => (float) env('LLM_TIMEOUT', 300),
-    'llm_temperature' => (float) env('LLM_TEMPERATURE', 0.3),
+    'llm_temperature' => (float) env('LLM_TEMPERATURE', 0.15),
     'llm_num_predict' => (int) env('LLM_NUM_PREDICT', 500),
     'llm_num_ctx' => (int) env('LLM_NUM_CTX', 8192),
     'llm_keep_alive' => env('LLM_KEEP_ALIVE', '30m'),
 
     // Agent loop guardrails (infrastructure, not answers).
     'agent_max_steps' => (int) env('AGENT_MAX_STEPS', 6),
-    'agent_history_turns' => (int) env('AGENT_HISTORY_TURNS', 10),
+    'agent_history_turns' => (int) env('AGENT_HISTORY_TURNS', 4),
 
     // Persistent history: guests identified by a 1-year cookie token
     // (hash stored), merged into the account on login. Messages older

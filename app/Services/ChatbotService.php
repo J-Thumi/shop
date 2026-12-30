@@ -20,6 +20,7 @@ class ChatbotService
     public function __construct(
         private LlmService $llm,
         private AgentTools $tools,
+        private VectorSearchService $vectors,
     ) {}
 
     /**
@@ -30,15 +31,44 @@ class ChatbotService
     public function answer(string $message, array $history = [], ?callable $onEvent = null): array
     {
         $messages = [['role' => 'system', 'content' => $this->systemPrompt()]];
+        $cart = $this->tools->execute('view_cart', [], '');
+        $messages[] = ['role' => 'system', 'content' => 'Current cart state (server truth): '.json_encode($cart)];
+        if (session('agent_pending_order')) {
+            $messages[] = ['role' => 'system', 'content' =>
+                'An order summary has already been prepared and shown. If the customer now confirms '
+                .'(yes/confirm/proceed), you MUST call create_order immediately. Do not prepare again '
+                .'and do not ask for another confirmation.'];
+        }
         foreach (array_slice($history, -2 * (int) config('chatbot.agent_history_turns', 10)) as $turn) {
             if (in_array($turn['role'] ?? '', ['user', 'assistant'], true) && trim((string) ($turn['content'] ?? '')) !== '') {
                 $messages[] = ['role' => $turn['role'], 'content' => Str::limit((string) $turn['content'], 2000, '')];
             }
         }
+        // RAG prefetch: retrieve shop knowledge for every question so
+        // policy answers are grounded even if the model forgets to call
+        // shop_info. Retrieval is infrastructure; wording is the model's.
+        if ($onEvent) {
+            $onEvent('status', 'Understanding your question');
+        }
+        $passages = array_filter(
+            $this->vectors->searchKnowledge($message, 3),
+            fn ($chunk) => $chunk['similarity'] >= 0.35
+        );
+        if ($passages !== []) {
+            if ($onEvent) {
+                $onEvent('status', 'Retrieving shop information');
+            }
+            $messages[] = ['role' => 'system', 'content' =>
+                'Retrieved shop knowledge (answer policy questions only from this, link pages as [Title](url)): '
+                .json_encode(array_values($passages), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)];
+        }
         $messages[] = ['role' => 'user', 'content' => $message];
 
         $maxSteps = (int) config('chatbot.agent_max_steps', 6);
         for ($step = 0; $step < $maxSteps; $step++) {
+            if ($onEvent) {
+                $onEvent('status', $step === 0 ? 'Thinking about the best way to help' : 'Working on it');
+            }
             // Stream tokens only when this could be the final answer;
             // tool-call turns produce no user-visible content anyway.
             $assistant = $this->llm->chat(
@@ -102,6 +132,11 @@ class ChatbotService
           without a tool result is forbidden, even if you think you know.
         - If the customer mentions a need or problem (power, security,
           reaching, watching), search_products with their words first.
+        - If the customer says add/buy/order a named product, call
+          add_to_cart immediately; do not search and ask again.
+        - For damaged/faulty/returns/delivery/payment/contact questions,
+          call shop_info first and answer only from its passages. Never
+          invent emails, phone numbers, timelines or policy details.
         - Never invent products, prices, stock, policies, locations or order
           details. Every fact must come from a tool result in this conversation.
         - Use search_products for any product/price/budget question,
@@ -110,7 +145,12 @@ class ChatbotService
           list_categories to orient, list_pickup_locations before ordering.
         - If tools return nothing relevant, say honestly that you could not
           find it, suggest what to try, and offer a human via the contact page.
-        - Quote prices exactly as tools return them, in KSh.
+        - Quote prices and product titles exactly as tools return them, in KSh.
+        - Never mention tools, functions or internal steps to the customer.
+          You do the work; they just see a helpful assistant.
+        - If search results do not actually include the item type asked
+          for, say plainly that we do not stock it, then offer the closest
+          alternatives labelled as alternatives.
 
         Style:
         - Explain, do not just list. Say why an option fits the customer's
@@ -123,9 +163,11 @@ class ChatbotService
 
         Ordering:
         - You can add/remove items and view the cart with tools.
-        - To order you need: items in cart, customer name, phone, email, and a
-          pickup location. Ask naturally for whatever is missing, one or two
-          things at a time. Payment is on collection; never ask for card,
+        - To order you need: items in cart, customer name, phone and email.
+          Call list_pickup_locations yourself; only ask the customer to
+          choose if there is more than one. Ask naturally for whatever is
+          missing, one or two things at a time. Never ask the customer for
+          an ID or to call a function. Payment is on collection; never ask for card,
           M-Pesa PIN or advance payment in chat.
         - Always call prepare_order, show the full summary (items, total,
           pickup point, pay-on-collection), and wait for the customer to
@@ -138,13 +180,21 @@ class ChatbotService
 
     private function statusFor(string $tool): string
     {
+        // Real pipeline stages, emitted as the agent loop reaches them.
+        // The widget animates the ellipsis; text here has none.
         return match ($tool) {
-            'search_products', 'get_product_details', 'list_categories' => 'Searching the catalogue…',
-            'shop_info' => 'Checking shop information…',
-            'add_to_cart', 'remove_from_cart', 'view_cart' => 'Updating your cart…',
-            'prepare_order', 'create_order' => 'Working on your order…',
-            'get_order_status' => 'Checking your order…',
-            default => 'Thinking…',
+            'search_products' => 'Searching '.\App\Models\Product::count().' products',
+            'get_product_details' => 'Retrieving product details',
+            'list_categories' => 'Browsing categories',
+            'shop_info' => 'Retrieving shop information',
+            'list_pickup_locations' => 'Checking pickup locations',
+            'add_to_cart' => 'Adding to your cart',
+            'remove_from_cart' => 'Removing from your cart',
+            'view_cart' => 'Counting your cart total',
+            'prepare_order' => 'Calculating your order total',
+            'create_order' => 'Placing your order',
+            'get_order_status' => 'Checking your order status',
+            default => 'Working on it',
         };
     }
 

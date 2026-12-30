@@ -480,3 +480,33 @@ there; 0 keeps forever), enforced by `php artisan chat:prune`.
 **Checkpoint.** Chat as a guest, close the browser, reopen tomorrow:
 history loads. Log in: same history, now on the account. Scroll up:
 older pages load 20 at a time.
+
+### Step 16 — The UX of latency: show the work, honestly
+
+CPU inference takes tens of seconds, and a bare "Thinking…" feels
+broken. Joe asked for the indicator to say what is actually happening
+in the background, with blinking dots. Before doing so, ensure the
+stages are *real*: fake timers that cycle messages regardless of
+progress teach customers to distrust the UI. So each stage is emitted
+by the server at the moment that pipeline step runs, over the same SSE
+stream as the tokens:
+
+- `Understanding your question` — request accepted, knowledge
+  retrieval starting (RAG prefetch embeds the question and searches
+  `knowledge_chunks` on every turn, so policy answers stay grounded
+  even if the model forgets the `shop_info` tool);
+- `Retrieving shop information` — passages found and injected;
+- `Thinking about the best way to help` — first model turn;
+- per tool, as executed: `Searching 332 products` (live count),
+  `Retrieving product details`, `Browsing categories`,
+  `Checking pickup locations`, `Adding to your cart`,
+  `Counting your cart total`, `Calculating your order total`,
+  `Placing your order`, `Checking your order status`;
+- then tokens stream in — the reply visibly writes itself.
+
+The widget renders the stage text with a CSS-animated ellipsis (three
+dots blinking in sequence), fades between stages, announces changes
+via `aria-live="polite"`, and disables animation under
+`prefers-reduced-motion`. Lesson: perceived latency is a design
+material — honest stages plus streaming turned a 60-second wait into
+watching an assistant work.

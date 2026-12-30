@@ -44,7 +44,7 @@ class ChatbotController extends Controller
     {
         $data = $this->validated($request);
         $conversation = $this->history->conversation($request);
-        $history = $this->history->recentHistory($conversation);
+        $history = $this->history->recentHistory($conversation, (int) config('chatbot.agent_history_turns', 10));
         $this->history->record($conversation, 'user', $data['message']);
 
         $result = $chatbot->answer($data['message'], $history);
@@ -60,7 +60,7 @@ class ChatbotController extends Controller
     {
         $data = $this->validated($request);
         $conversation = $this->history->conversation($request);
-        $history = $this->history->recentHistory($conversation);
+        $history = $this->history->recentHistory($conversation, (int) config('chatbot.agent_history_turns', 10));
         $this->history->record($conversation, 'user', $data['message']);
 
         return response()->stream(function () use ($chatbot, $data, $conversation, $history) {
@@ -72,7 +72,7 @@ class ChatbotController extends Controller
                 }
                 flush();
             };
-            $emit('status', 'Thinking…');
+            $emit('status', 'Understanding your question');
             $result = $chatbot->answer(
                 $data['message'],
                 $history,
