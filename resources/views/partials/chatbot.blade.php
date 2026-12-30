@@ -14,7 +14,7 @@
         <header class="flex items-center justify-between bg-zinc-950 text-white px-4 py-3">
             <div>
                 <p class="font-bold text-sm">Jostech Assistant</p>
-                <p class="text-xs text-zinc-400">Product prices, delivery, returns &amp; payment</p>
+                <p class="text-xs text-zinc-400">Ask, compare, and even order — I can help</p>
             </div>
             <button id="jostech-chat-close" type="button" aria-label="Close chat"
                     class="rounded-lg p-1.5 hover:bg-zinc-800 focus:outline-none focus:ring-2 focus:ring-brand-500">
@@ -50,9 +50,9 @@
     var chips = document.getElementById('jostech-chat-chips');
     var form = document.getElementById('jostech-chat-form');
     var input = document.getElementById('jostech-chat-input');
-    var context = {};
+    var history = [];
     var greeted = false;
-    var endpoint = @json(url('/chatbot/message'));
+    var endpoint = @json(url('/chatbot/stream'));
     var csrf = @json(csrf_token());
 
     function esc(s) {
@@ -61,10 +61,18 @@
         return d.innerHTML;
     }
 
-    function linkify(html) {
-        return html.replace(/(https?:\/\/[^\s<]+)/g, function (u) {
-            return '<a href="' + u + '" target="_blank" rel="noopener noreferrer" class="text-brand-700 underline break-all">' + u + '</a>';
-        });
+    // Agent replies weave markdown [label](url) links into explanatory
+    // sentences. Escape everything first, then convert ONLY allowlisted
+    // links (this shop, relative paths, WhatsApp) to anchors, so model
+    // output, catalogue text or user input can never inject HTML or
+    // arbitrary URLs.
+    function renderReply(text) {
+        return esc(text).replace(
+            /\[([^\]]+)\]\((https:\/\/shop\.jostech\.co\.ke[^\s)]*|\/[^\s)]*|https:\/\/wa\.me\/\d+)\)/g,
+            function (match, label, url) {
+                return '<a href="' + url + '" class="text-brand-700 font-semibold underline decoration-brand-300 underline-offset-2 hover:text-brand-800">' + label + '</a>';
+            }
+        ).replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
     }
 
     function bubble(text, mine) {
@@ -74,7 +82,7 @@
         b.className = mine
             ? 'max-w-[85%] rounded-2xl rounded-br-sm whitespace-pre-line bg-zinc-950 text-white px-3 py-2'
             : 'max-w-[85%] rounded-2xl rounded-bl-sm whitespace-pre-line bg-white border border-zinc-200 text-zinc-800 px-3 py-2';
-        b.innerHTML = linkify(esc(text));
+        b.innerHTML = mine ? esc(text) : renderReply(text);
         wrap.appendChild(b);
         messages.appendChild(wrap);
         messages.scrollTop = messages.scrollHeight;
@@ -121,29 +129,63 @@
         if (!text) return;
         bubble(text, true);
         renderChips([]);
-        var typing = bubble('…', false);
+        var typing = bubble('Thinking…', false);
+        var body = typing.firstChild;
+        var replyText = '';
+        var started = false;
 
         fetch(endpoint, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                'Accept': 'application/json',
+                'Accept': 'text/event-stream',
                 'X-CSRF-TOKEN': csrf,
                 'X-Requested-With': 'XMLHttpRequest'
             },
-            body: JSON.stringify({ message: text, context: context })
+            body: JSON.stringify({ message: text, history: history })
         }).then(function (r) {
-            if (!r.ok) throw new Error(r.status);
-            return r.json();
-        }).then(function (data) {
-            typing.remove();
-            bubble(data.reply || 'Sorry, I could not answer that.', false);
-            productCards(data.products);
-            renderChips(data.suggestions);
-            if (data.context) context = data.context;
+            if (!r.ok || !r.body) throw new Error(r.status);
+            var reader = r.body.getReader();
+            var decoder = new TextDecoder();
+            var buffer = '';
+            function pump() {
+                return reader.read().then(function (chunk) {
+                    if (chunk.done) return;
+                    buffer += decoder.decode(chunk.value, { stream: true });
+                    var parts = buffer.split('\n\n');
+                    buffer = parts.pop();
+                    parts.forEach(function (part) {
+                        var event = 'message', data = '';
+                        part.split('\n').forEach(function (line) {
+                            if (line.indexOf('event:') === 0) event = line.slice(6).trim();
+                            if (line.indexOf('data:') === 0) data += line.slice(5).trim();
+                        });
+                        if (!data) return;
+                        var payload;
+                        try { payload = JSON.parse(data); } catch (e) { return; }
+                        if (event === 'status' && !started) {
+                            body.textContent = payload;
+                        } else if (event === 'token') {
+                            started = true;
+                            replyText += payload;
+                            body.innerHTML = renderReply(replyText);
+                            messages.scrollTop = messages.scrollHeight;
+                        } else if (event === 'done') {
+                            replyText = payload.reply || replyText;
+                            body.innerHTML = renderReply(replyText || 'Sorry, I could not answer that.');
+                            productCards(payload.products);
+                            history.push({ role: 'user', content: text });
+                            history.push({ role: 'assistant', content: replyText });
+                            history = history.slice(-20);
+                            renderChips(['Delivery', 'Returns', 'View my cart', 'Talk to human']);
+                        }
+                    });
+                    return pump();
+                });
+            }
+            return pump();
         }).catch(function () {
-            typing.remove();
-            bubble('Sorry, something went wrong. Please try again, or use the contact page.', false);
+            body.textContent = 'Sorry, something went wrong. Please try again, or use the contact page.';
             renderChips(['Delivery', 'Returns', 'Talk to human']);
         });
     }
@@ -155,7 +197,7 @@
         toggle.setAttribute('aria-expanded', 'true');
         if (!greeted) {
             greeted = true;
-            bubble('Hello! Ask me about a product, a price, delivery, payment or returns.', false);
+            bubble('Hello! I am the Jostech Assistant. Tell me what you need — I can explain options, compare prices, and even take your order.', false);
             renderChips(['Prices', 'Delivery', 'Returns', 'Payment', 'Talk to human']);
         }
         input.focus();

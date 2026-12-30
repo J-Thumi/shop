@@ -2,6 +2,8 @@
 
 namespace App\Console\Commands;
 
+use App\Models\Category;
+use App\Models\PickupLocation;
 use App\Models\Product;
 use App\Services\EmbeddingService;
 use App\Services\VectorSearchService;
@@ -79,6 +81,9 @@ class IndexChatbotVectors extends Command
         }
 
         $this->info("Done: {$indexedProducts} products, {$indexedChunks} chunks indexed, {$failed} failed.");
+
+        $knowledge = $this->indexKnowledge($embeddings, $vectors);
+        $this->info("Knowledge: {$knowledge} chunks indexed from site pages.");
 
         return $failed === 0 ? self::SUCCESS : self::FAILURE;
     }
@@ -183,5 +188,79 @@ class IndexChatbotVectors extends Command
         $text = mb_scrub($text, 'UTF-8');
 
         return trim(preg_replace('/\s+/u', ' ', str_replace("\xc2\xa0", ' ', $text)));
+    }
+
+    /**
+     * Index site knowledge so policy/delivery/payment/contact questions
+     * are answered by retrieval (RAG), not hardcoded strings. Sources:
+     * the legal/contact Blade pages plus facts generated from live DB
+     * records (pickup locations, categories).
+     */
+    private function indexKnowledge(EmbeddingService $embeddings, VectorSearchService $vectors): int
+    {
+        $pages = [
+            ['returns', 'Return Policy', '/returns', resource_path('views/legal/returns.blade.php')],
+            ['terms', 'Terms of Service', '/terms', resource_path('views/legal/terms.blade.php')],
+            ['privacy', 'Privacy Policy', '/privacy', resource_path('views/legal/privacy.blade.php')],
+            ['contact', 'Contact Us', '/contact', resource_path('views/legal/contact.blade.php')],
+        ];
+
+        $sources = [];
+        foreach ($pages as [$source, $title, $path, $file]) {
+            if (is_file($file)) {
+                $sources[] = [$source, $title, url($path), $this->bladeText(file_get_contents($file))];
+            }
+        }
+
+        $locations = PickupLocation::where('is_active', true)->orderBy('name')->get()
+            ->map(fn ($l) => "Pickup location: {$l->name}, {$l->address}".($l->phone ? ", phone {$l->phone}" : ''))
+            ->implode('. ');
+        if ($locations !== '') {
+            $sources[] = ['pickup-locations', 'Pickup Locations', url('/contact'),
+                'Orders are collected from a pickup location chosen at checkout and paid for on collection. '.$locations];
+        }
+
+        $categories = Category::withCount('products')->orderBy('name')->get()
+            ->map(fn ($c) => "{$c->name} ({$c->products_count} products)")
+            ->implode(', ');
+        $sources[] = ['catalogue', 'Product Categories', url('/'),
+            'The shop sells these categories: '.$categories.'.'];
+
+        $total = 0;
+        foreach ($sources as [$source, $title, $url, $text]) {
+            $pieces = $this->split(Str::limit($text, 20000, ''), 700, 100);
+            if ($pieces === []) {
+                continue;
+            }
+            $embeddingsBatch = $embeddings->embed(
+                array_map(fn ($piece) => $title.'. '.$piece, $pieces),
+                timeout: 120
+            );
+            if ($embeddingsBatch === null) {
+                $this->warn("Knowledge embedding failed for {$source}");
+
+                continue;
+            }
+            $chunks = [];
+            foreach ($pieces as $i => $piece) {
+                $chunks[] = ['content' => $piece, 'embedding' => $embeddingsBatch[$i]];
+            }
+            if ($vectors->replaceKnowledgeChunks($source, $title, $url, $chunks)) {
+                $total += count($chunks);
+            }
+        }
+
+        return $total;
+    }
+
+    /** Strip Blade directives/expressions and HTML down to readable text. */
+    private function bladeText(string $blade): string
+    {
+        $text = preg_replace('/\{\{--.*?--\}\}/s', ' ', $blade);
+        $text = preg_replace('/@php.*?@endphp/s', ' ', $text);
+        $text = preg_replace('/\{\{.*?\}\}/s', ' ', $text);
+        $text = preg_replace('/@[a-zA-Z]+(\([^)]*\))?/', ' ', $text);
+
+        return $this->clean($text);
     }
 }

@@ -97,10 +97,13 @@ Route::view('/returns', 'legal.returns')->name('legal.returns');
 Route::get('/', [ProductController::class, 'index'])->name('products.index');
 Route::get('/products/{product:slug}', [ProductController::class, 'show'])->name('products.show');
 
-// Floating assistant (product Q&A)
+// Floating AI agent (RAG + tools: search, cart, ordering, order status)
 Route::post('/chatbot/message', [ChatbotController::class, 'message'])
-    ->middleware('throttle:30,1')
+    ->middleware('throttle:20,1')
     ->name('chatbot.message');
+Route::post('/chatbot/stream', [ChatbotController::class, 'stream'])
+    ->middleware('throttle:20,1')
+    ->name('chatbot.stream');
 
 
 

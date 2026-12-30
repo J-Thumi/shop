@@ -22,4 +22,21 @@ return [
 
     // Minimum cosine similarity for a vector-only product to be shown.
     'vector_min_similarity' => (float) env('VECTOR_MIN_SIMILARITY', 0.45),
+
+    /*
+    | The agent brain: a local Ollama instruct model with tool calling.
+    | qwen2.5:3b and llama3.2 both support tools; qwen2.5:3b follows
+    | tool schemas and grounding instructions more reliably at a similar
+    | size, so it is the default. Swap with LLM_MODEL, no code change.
+    */
+    'llm_model' => env('LLM_MODEL', 'qwen2.5:3b'),
+    'llm_timeout' => (float) env('LLM_TIMEOUT', 300),
+    'llm_temperature' => (float) env('LLM_TEMPERATURE', 0.3),
+    'llm_num_predict' => (int) env('LLM_NUM_PREDICT', 500),
+    'llm_num_ctx' => (int) env('LLM_NUM_CTX', 8192),
+    'llm_keep_alive' => env('LLM_KEEP_ALIVE', '30m'),
+
+    // Agent loop guardrails (infrastructure, not answers).
+    'agent_max_steps' => (int) env('AGENT_MAX_STEPS', 6),
+    'agent_history_turns' => (int) env('AGENT_HISTORY_TURNS', 10),
 ];
