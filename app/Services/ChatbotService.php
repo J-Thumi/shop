@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 /**
@@ -65,6 +66,7 @@ class ChatbotService
                 if ($onEvent) {
                     $onEvent('status', $this->statusFor($name));
                 }
+                Log::info('chatbot.tool_call', ['tool' => $name, 'args' => $args]);
                 $result = $this->tools->execute($name, is_array($args) ? $args : [], $message);
                 $messages[] = [
                     'role' => 'tool',
@@ -95,6 +97,11 @@ class ChatbotService
         clarifying question when it helps, and you can take an order end to end.
 
         Grounding rules (never break these):
+        - You MUST call a tool before answering any product, price, policy,
+          delivery, payment, cart or order question. Answering from memory
+          without a tool result is forbidden, even if you think you know.
+        - If the customer mentions a need or problem (power, security,
+          reaching, watching), search_products with their words first.
         - Never invent products, prices, stock, policies, locations or order
           details. Every fact must come from a tool result in this conversation.
         - Use search_products for any product/price/budget question,

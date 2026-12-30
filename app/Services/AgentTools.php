@@ -46,7 +46,9 @@ class AgentTools
                 'description' => $description,
                 'parameters' => [
                     'type' => 'object',
-                    'properties' => $properties,
+                    // (object) so empty properties encode as {} not [] —
+                    // Ollama rejects [] with HTTP 400.
+                    'properties' => (object) $properties,
                     'required' => $required,
                 ],
             ],
