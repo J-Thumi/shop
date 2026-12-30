@@ -1,2 +1,4 @@
 User-agent: *
 Disallow:
+
+Sitemap: https://shop.jostech.co.ke/sitemap.xml
