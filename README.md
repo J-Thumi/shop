@@ -56,3 +56,23 @@ If you discover a security vulnerability within Laravel, please send an e-mail t
 ## License
 
 The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+
+## Jostech Shop — run locally
+
+The whole stack (app, MariaDB, Postgres+pgvector, Ollama with the embedding
+model auto-pulled) runs locally with one command:
+
+```sh
+docker compose up --build
+```
+
+Open http://localhost:8080. Migrations run automatically. Once products
+exist, build the chatbot's semantic search index:
+
+```sh
+docker compose exec app php artisan chatbot:index
+```
+
+Chatbot docs: [docs/chatbot.md](docs/chatbot.md) (operations) and
+[docs/chatbot-nlp-vector-search.md](docs/chatbot-nlp-vector-search.md)
+(teaching-style deep dive into the NLP/vector search).

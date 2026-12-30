@@ -1,0 +1,108 @@
+# Jostech Shop — local development stack.
+#
+#   docker compose up --build
+#
+# Then open http://localhost:8080. Everything runs locally and free:
+# the app, MariaDB (catalogue), Postgres+pgvector (chatbot vectors) and
+# Ollama, which auto-pulls the embedding model on first start.
+# Migrations run automatically (image CMD). To build the chatbot's
+# semantic index once products exist:
+#
+#   docker compose exec app php artisan chatbot:index
+#
+name: jostech-shop
+
+services:
+  app:
+    build: .
+    ports:
+      - "8080:80"
+    environment:
+      APP_NAME: "Jostech Shop"
+      APP_ENV: local
+      APP_DEBUG: "true"
+      APP_URL: http://localhost:8080
+      # Local-only key so the stack runs with zero setup; never reuse in prod.
+      APP_KEY: "base64:${APP_KEY:-bG9jYWwtZGV2LW9ubHkta2V5LWNoYW5nZS1tZSEhMTI=}"
+      DB_CONNECTION: mysql
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_DATABASE: shop
+      DB_USERNAME: shop
+      DB_PASSWORD: shop
+      SESSION_DRIVER: database
+      CACHE_STORE: database
+      QUEUE_CONNECTION: database
+      MAIL_MAILER: log
+      # Chatbot NLP / vector search (see docs/chatbot-nlp-vector-search.md)
+      OLLAMA_URL: http://ollama:11434
+      EMBED_MODEL: "${EMBED_MODEL:-nomic-embed-text}"
+      VECTOR_DB_HOST: vectors
+      VECTOR_DB_PORT: 5432
+      VECTOR_DB_DATABASE: jostech_shop_vectors
+      VECTOR_DB_USERNAME: jostech_shop_vectors
+      VECTOR_DB_PASSWORD: vectors
+    volumes:
+      - app-storage:/production/shop/storage/app/public
+    depends_on:
+      db:
+        condition: service_healthy
+      vectors:
+        condition: service_healthy
+      ollama-init:
+        condition: service_completed_successfully
+
+  db:
+    image: mariadb:10.11
+    environment:
+      MARIADB_DATABASE: shop
+      MARIADB_USER: shop
+      MARIADB_PASSWORD: shop
+      MARIADB_ROOT_PASSWORD: root
+    volumes:
+      - db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  vectors:
+    image: pgvector/pgvector:pg14
+    environment:
+      POSTGRES_DB: jostech_shop_vectors
+      POSTGRES_USER: jostech_shop_vectors
+      POSTGRES_PASSWORD: vectors
+    volumes:
+      - vectors-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U jostech_shop_vectors -d jostech_shop_vectors"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - ollama-data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # One-shot: pull the embedding model so the chatbot works out of the box.
+  ollama-init:
+    image: ollama/ollama:latest
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["sh", "-c", "ollama pull ${EMBED_MODEL:-nomic-embed-text}"]
+    depends_on:
+      ollama:
+        condition: service_healthy
+
+volumes:
+  app-storage:
+  db-data:
+  vectors-data:
+  ollama-data:
