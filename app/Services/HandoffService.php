@@ -103,7 +103,7 @@ class HandoffService
         $agents = SupportAgent::with('user')->where('is_available', true)->get();
         foreach ($agents as $agent) {
             try {
-                \Filament\Notifications\Notification::make()
+                $notification = \Filament\Notifications\Notification::make()
                     ->title('Customer waiting for a human')
                     ->body('A shop chat needs you. Tap to open the conversation.')
                     ->icon('heroicon-o-chat-bubble-left-right')
@@ -112,8 +112,10 @@ class HandoffService
                         \Filament\Actions\Action::make('open')
                             ->label('Open chat')
                             ->url(url('/admin/chat-conversations/'.$conversation->id)),
-                    ])
-                    ->sendToDatabase($agent->user);
+                    ]);
+                // notifyNow: no queue worker runs on this deployment, and
+                // a waiting customer cannot wait for one.
+                $agent->user->notifyNow($notification->toDatabase());
             } catch (\Throwable $e) {
                 Log::warning('chatbot.handoff_db_notification_failed', ['error' => $e->getMessage()]);
             }

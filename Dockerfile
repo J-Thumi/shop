@@ -3,7 +3,7 @@ FROM webdevops/php-nginx:8.4
 ##change the shell
 SHELL ["/bin/bash", "-c"]
 
-ENV PHP_MAX_EXECUTION_TIME=110
+ENV PHP_MAX_EXECUTION_TIME=600
 
 # Install system dependencies first
 RUN apt-get update && apt-get install -y \
@@ -61,7 +61,8 @@ RUN php artisan storage:link && \
     chmod -R 777 public && \
     chown -R www-data:www-data storage && \
     chown -R www-data:www-data public && \
-    chmod -R 777 bootstrap
+    chmod -R 777 bootstrap && \
+    chmod -R a+rX app config routes resources database
 
 EXPOSE 80
 

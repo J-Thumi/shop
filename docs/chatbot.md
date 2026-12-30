@@ -98,3 +98,23 @@ paths, WhatsApp) to anchors — model output cannot inject HTML/URLs.
   (`LLM_KEEP_ALIVE`) avoids reload cost.
 - If Ollama is down the agent returns an infrastructure fallback message
   pointing to the contact page; the shop itself is unaffected.
+
+## Human takeover + admin dashboard
+
+- Customers tap **Talk to human** (or the AI calls `request_human`):
+  conversation state `ai → waiting_human → human → ai/resolved`,
+  stored on `chat_conversations` with `assigned_agent_id`.
+- Support agents are DB rows (`support_agents`: display name, title,
+  availability, last seen) linked to user accounts; Josphat is seeded
+  from the admin user. The widget header always shows who the customer
+  is texting — "Jostech Assistant (AI)" or "Josphat • Support" with
+  initials and online dot — and agent replies carry the agent's name.
+- Alerts: Filament database notification (sent synchronously, no queue
+  worker needed), email to available agents, red waiting badge in the
+  dashboard. AI stops answering while a human is assigned; the widget
+  polls `/chatbot/poll` every 4s for agent replies.
+- **Admin panel:** Filament at `/admin` — Support Chats inbox (thread,
+  reply, take over, return to AI, resolve), Support Agents CRUD,
+  read-only Products/Orders. Access: `role=admin` or registered agent.
+  Login: the shop admin email; password is in
+  `/root/shop-admin-credentials.txt` on the server (owner-only).
