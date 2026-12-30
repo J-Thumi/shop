@@ -1,8 +1,22 @@
 @extends('layouts.app')
 
-@section('meta_title', 'Products | Security, Networking & Technical Equipment | ' . config('app.name') . ' Kenya')
+@php
+    $seoCategory = request()->filled('category')
+        ? $categories->firstWhere('slug', request('category'))
+        : null;
+@endphp
 
-@section('meta_description', 'Browse ' . config('app.name') . ' Kenya products including CCTV cameras, access control, electric fencing, networking equipment, fire alarm systems, gate automation and more.')
+@section('meta_title', $seoCategory
+    ? $seoCategory->name . ' | ' . config('app.name') . ' Kenya'
+    : 'Products | Security, Networking & Technical Equipment | ' . config('app.name') . ' Kenya')
+
+@section('meta_description', $seoCategory
+    ? 'Shop ' . $seoCategory->name . ' at ' . config('app.name') . ' Kenya — prices in KSh, order online for delivery across Kenya.'
+    : 'Browse ' . config('app.name') . ' Kenya products including CCTV cameras, access control, electric fencing, networking equipment, fire alarm systems, gate automation and more.')
+
+@section('canonical_url', $seoCategory
+    ? route('products.index', ['category' => $seoCategory->slug])
+    : route('products.index'))
 
 @section('content')
 

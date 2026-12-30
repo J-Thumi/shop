@@ -1,6 +1,60 @@
 @extends('layouts.app')
 
-@section('title', $product->title)
+@php
+    $seoPrice = $product->sale_price ?: $product->regular_price;
+    $seoFeatures = is_array($product->features) ? $product->features : [];
+    $seoInStock = !isset($seoFeatures['Availability'])
+        || stripos((string) $seoFeatures['Availability'], 'out') === false;
+    $seoImage = $product->local_image_path
+        ? asset($product->local_image_path)
+        : ($product->image_url ?: asset('images/og-default.jpg'));
+    $seoDescription = trim(preg_replace('/\s+/', ' ', strip_tags(
+        $product->short_description ?: ($product->description ?: '')
+    )));
+    if ($seoDescription === '') {
+        $seoDescription = $product->title . ' available at ' . config('app.name') . ' Kenya'
+            . ($seoPrice ? ' for KSh ' . number_format($seoPrice, 2) : '')
+            . '. Order online for delivery across Kenya.';
+    }
+    $seoDescription = \Illuminate\Support\Str::limit($seoDescription, 155);
+    $seoCanonical = route('products.show', $product->slug);
+
+    $productJsonLd = array_filter([
+        '@context' => 'https://schema.org',
+        '@type' => 'Product',
+        'name' => $product->title,
+        'image' => [$seoImage],
+        'description' => $seoDescription,
+        'sku' => $seoFeatures['SKU'] ?? ($product->product_id ?: null),
+        'brand' => !empty($seoFeatures['Brand'])
+            ? ['@type' => 'Brand', 'name' => $seoFeatures['Brand']]
+            : null,
+        'category' => $product->category?->name,
+        'offers' => $seoPrice ? [
+            '@type' => 'Offer',
+            'url' => $seoCanonical,
+            'priceCurrency' => 'KES',
+            'price' => number_format((float) $seoPrice, 2, '.', ''),
+            'availability' => $seoInStock
+                ? 'https://schema.org/InStock'
+                : 'https://schema.org/OutOfStock',
+        ] : null,
+    ], fn ($value) => $value !== null && $value !== '');
+@endphp
+
+@section('meta_title', $product->title . ' | ' . config('app.name') . ' Kenya')
+
+@section('meta_description', $seoDescription)
+
+@section('canonical_url', $seoCanonical)
+
+@section('og_type', 'product')
+
+@section('og_image', $seoImage)
+
+@push('head')
+    <script type="application/ld+json">{!! json_encode($productJsonLd, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) !!}</script>
+@endpush
 
 @section('content')
 
