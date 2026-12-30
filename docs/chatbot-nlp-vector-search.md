@@ -282,3 +282,154 @@ Tuning knobs, in the order I would touch them:
 - Only then consider an LLM writing the final answer from retrieved
   products (true RAG). Retrieval first, generation second: prices must stay
   exact, and on CPU a chat model is too slow for a shop widget today.
+
+## 7. From chatbot to agent — the step-by-step build
+
+Joe then said the words every builder both loves and fears: *"I do not
+want anything hardcoded, I want all to be NLP even if it will take time…
+it can even make orders, more like an agent than a chatbot, like a real
+human support."* Here is exactly how I rebuilt it, step by step, so you
+can rebuild it yourself.
+
+### Step 8 — Choose the brain (model selection is an experiment)
+
+**Concept.** An agent needs an *instruct* model that supports **tool
+calling**: instead of only producing text, it can emit structured
+requests like `search_products(query="CCTV power", max_price=2000)`.
+Ollama exposes this on `/api/chat` when you pass a `tools` array.
+
+**Why.** I benchmarked the two models already plausible on a 6-vCPU,
+no-GPU box, with the same tool schema and prompt:
+`qwen2.5:3b` (1.9 GB) vs `llama3.2` (2.0 GB). Before doing so, ensure
+you measure *warm* behaviour separately from model load — the first
+qwen call spent 28s just loading weights. Warm, qwen evaluated the
+prompt in ~9s and generated ~9 tokens/s; llama took ~17s prompt eval
+and ~4.5 tokens/s. Both emitted a correct tool call. I chose
+**qwen2.5:3b** for speed and schema reliability, and made it
+`LLM_MODEL`-configurable so the choice is reversible without code.
+
+**Checkpoint.** `ollama pull qwen2.5:3b`, then one `/api/chat` call with
+a `tools` array returns `message.tool_calls` — if you see that, your
+model can be an agent.
+
+### Step 9 — Index the shop's knowledge, not just products (RAG)
+
+**Concept.** Retrieval-Augmented Generation: before answering, retrieve
+relevant text chunks and put them in the model's context, so it answers
+*from your documents* instead of its training memory.
+
+**Why.** Delivery/returns/payment answers used to be strings in PHP —
+exactly the hardcoding Joe rejected. The truth already existed on the
+returns/terms/privacy/contact pages, so I indexed those pages into a
+second pgvector table, `knowledge_chunks`, with the same chunking as
+products (~700 chars, overlap), plus facts generated from live DB
+records (pickup locations, category list). When a page changes,
+`php artisan chatbot:index` refreshes the agent's knowledge — no code
+change, no stale FAQ.
+
+**Pitfall.** Blade files are not text: strip `{{-- comments --}}`,
+`@php…@endphp`, `{{ expressions }}` and `@directives` before embedding,
+or the model retrieves template syntax.
+
+**Checkpoint.** Ask "what if my item arrives damaged?" — the answer
+should paraphrase the returns page and link it, with the 48-hour rule
+that only exists in that page.
+
+### Step 10 — Give the model tools (the agent's hands)
+
+**Concept.** Each tool is a JSON schema (name, description, parameters)
+plus a server function. The model *decides*; the server *executes* and
+returns JSON; the model reads the result and decides the next step.
+That loop is the whole agent.
+
+**What I built** (`app/Services/AgentTools.php`): `search_products`
+(hybrid keyword+vector from Step 5), `get_product_details`,
+`list_categories`, `shop_info` (knowledge RAG), `list_pickup_locations`,
+`add_to_cart` / `view_cart` / `remove_from_cart` (Laravel session cart),
+`prepare_order`, `create_order`, `get_order_status`.
+
+**Why descriptions matter.** The tool description is a prompt. "Use for
+any product need, price question, budget or comparison" teaches the
+model *when* to reach for search better than any if-statement I wrote
+before.
+
+**Checkpoint.** "Something to power my cameras under 2000" should produce
+a `search_products` call with `max_price=2000` in the server log/result,
+not a guessed product.
+
+### Step 11 — The agent loop and the grounding prompt
+
+**Concept.** `ChatbotService::answer()` sends system prompt + history +
+message + tools to Ollama; while the reply contains `tool_calls`,
+execute them, append `role: tool` results, and ask again. Cap the
+rounds (`AGENT_MAX_STEPS=6`) so a confused model cannot loop forever.
+
+**Why the prompt is written like a contract.** It states grounding rules
+(never invent products/prices/policy; facts only from tool results; if
+retrieval is empty, say so and offer a human), style (explain why an
+option fits, weave `[Title](url)` links into sentences, never bare
+URLs), and ordering rules (collect name/phone/email/pickup, summarise,
+wait for explicit confirmation, pay-on-collection, never ask for PINs).
+Temperature stays low (0.3): I want faithfulness, not creativity.
+
+**Checkpoint.** Ask for a product that does not exist ("do you sell
+drones?"). A grounded agent searches, finds nothing relevant, and says
+so — it does not hallucinate a drone with a price.
+
+### Step 12 — Ordering safely (never trust the model with money)
+
+**Concept.** The model proposes; deterministic server code disposes.
+Three gates live in `AgentTools`, not the prompt:
+1. `prepare_order` validates cart, pickup location, name/phone/email
+   and stores a summary bound to a hash of the cart.
+2. `create_order` refuses unless that exact summary exists **and** the
+   customer's latest message contains an explicit confirmation.
+3. Prices are re-read from the database inside the existing
+   `CheckoutService` — the same validated flow as web checkout. Guest
+   chat customers get an email-keyed account so orders/tracking reuse
+   that flow unchanged. Order status additionally requires the phone
+   or email on the order, so order numbers alone leak nothing.
+
+**Why.** A prompt can be talked around; a server check cannot. This is
+the line between a showcase demo and something you can put in front of
+real customers.
+
+**Checkpoint.** Try to make it order without confirming, or with a
+changed cart after the summary — both must be refused with an
+explanation, and no order row created.
+
+### Step 13 — Streaming, because CPU inference is slow
+
+**Concept.** A full agent turn is several model calls; on CPU that is
+tens of seconds. Server-Sent Events let the server push `status`
+("Searching the catalogue…"), then `token` events as the final reply
+generates, then `done` with product cards/cart. The widget renders
+tokens live, so the customer watches the agent think and type.
+
+**Pitfall.** Escape-then-allowlist rendering matters even more with an
+LLM: escape the whole reply, then convert only `[label](url)` links to
+your own domain/relative paths/WhatsApp. Model output is untrusted
+input, exactly like user input.
+
+**Checkpoint.** Ask a question and watch status → streaming text →
+cards, in that order, with working inline links.
+
+### Step 14 — Verify like a customer, then clean up
+
+I tested end to end through the public HTTPS API: semantic product
+question, budget question, policy question (RAG), follow-up using
+conversation history, unknown product (no hallucination), add-to-cart,
+prepare → confirm → **real test order placed via chat**, order-status
+lookup with phone verification, then cancelled the test order and
+reported its number. Homepage and Chungamama checked untouched.
+
+### Exercises (make it yours)
+
+1. Swap `LLM_MODEL=llama3.2` and compare answer quality/latency on the
+   same five questions. Which would you ship, and why?
+2. Edit the returns page (e.g. 7 → 14 days), re-run `chatbot:index`,
+   and watch the agent's answer change with zero code edits.
+3. Add a tool: `compare_products` or `check_delivery_area`. Write its
+   schema description first — that description *is* the training.
+4. Log unanswered questions (empty retrieval) for a week; that log is
+   your catalogue/content roadmap.

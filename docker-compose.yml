@@ -37,6 +37,7 @@ services:
       # Chatbot NLP / vector search (see docs/chatbot-nlp-vector-search.md)
       OLLAMA_URL: http://ollama:11434
       EMBED_MODEL: "${EMBED_MODEL:-nomic-embed-text}"
+      LLM_MODEL: "${LLM_MODEL:-qwen2.5:3b}"
       VECTOR_DB_HOST: vectors
       VECTOR_DB_PORT: 5432
       VECTOR_DB_DATABASE: jostech_shop_vectors
@@ -96,7 +97,7 @@ services:
     image: ollama/ollama:latest
     environment:
       OLLAMA_HOST: http://ollama:11434
-    entrypoint: ["sh", "-c", "ollama pull ${EMBED_MODEL:-nomic-embed-text}"]
+    entrypoint: ["sh", "-c", "ollama pull ${EMBED_MODEL:-nomic-embed-text} && ollama pull ${LLM_MODEL:-qwen2.5:3b}"]
     depends_on:
       ollama:
         condition: service_healthy
