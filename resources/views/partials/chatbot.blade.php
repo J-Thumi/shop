@@ -50,8 +50,10 @@
     var chips = document.getElementById('jostech-chat-chips');
     var form = document.getElementById('jostech-chat-form');
     var input = document.getElementById('jostech-chat-input');
-    var history = [];
     var greeted = false;
+    var historyCursor = null;
+    var historyHasMore = false;
+    var loadingHistory = false;
     var endpoint = @json(url('/chatbot/stream'));
     var csrf = @json(csrf_token());
 
@@ -142,7 +144,7 @@
                 'X-CSRF-TOKEN': csrf,
                 'X-Requested-With': 'XMLHttpRequest'
             },
-            body: JSON.stringify({ message: text, history: history })
+            body: JSON.stringify({ message: text })
         }).then(function (r) {
             if (!r.ok || !r.body) throw new Error(r.status);
             var reader = r.body.getReader();
@@ -174,9 +176,6 @@
                             replyText = payload.reply || replyText;
                             body.innerHTML = renderReply(replyText || 'Sorry, I could not answer that.');
                             productCards(payload.products);
-                            history.push({ role: 'user', content: text });
-                            history.push({ role: 'assistant', content: replyText });
-                            history = history.slice(-20);
                             renderChips(['Delivery', 'Returns', 'View my cart', 'Talk to human']);
                         }
                     });
@@ -190,6 +189,52 @@
         });
     }
 
+    // Persistent history, WhatsApp-style: latest 20 on open,
+    // older pages of 20 when scrolling to the top.
+    function loadHistory(beforeId) {
+        if (loadingHistory) return;
+        loadingHistory = true;
+        var url = @json(url('/chatbot/history')) + '?limit=20' + (beforeId ? '&before_id=' + beforeId : '');
+        fetch(url, { headers: { 'Accept': 'application/json' } })
+            .then(function (r) { return r.json(); })
+            .then(function (data) {
+                historyHasMore = !!data.has_more;
+                historyCursor = data.next_cursor;
+                var oldHeight = messages.scrollHeight;
+                var frag = document.createDocumentFragment();
+                (data.messages || []).forEach(function (m) {
+                    var wrap = document.createElement('div');
+                    wrap.className = m.role === 'user' ? 'flex justify-end' : 'flex justify-start';
+                    var b = document.createElement('div');
+                    b.className = m.role === 'user'
+                        ? 'max-w-[85%] rounded-2xl rounded-br-sm whitespace-pre-line bg-zinc-950 text-white px-3 py-2'
+                        : 'max-w-[85%] rounded-2xl rounded-bl-sm whitespace-pre-line bg-white border border-zinc-200 text-zinc-800 px-3 py-2';
+                    b.innerHTML = m.role === 'user' ? esc(m.content) : renderReply(m.content);
+                    wrap.appendChild(b);
+                    frag.appendChild(wrap);
+                });
+                if (beforeId) {
+                    messages.insertBefore(frag, messages.firstChild);
+                    messages.scrollTop = messages.scrollHeight - oldHeight;
+                } else {
+                    messages.appendChild(frag);
+                    messages.scrollTop = messages.scrollHeight;
+                    if (!data.messages || !data.messages.length) {
+                        bubble('Hello! I am the Jostech Assistant. Tell me what you need — I can explain options, compare prices, and even take your order.', false);
+                    }
+                    renderChips(['Delivery', 'Returns', 'View my cart', 'Talk to human']);
+                }
+            })
+            .catch(function () { /* history is best-effort */ })
+            .finally(function () { loadingHistory = false; });
+    }
+
+    messages.addEventListener('scroll', function () {
+        if (messages.scrollTop < 40 && historyHasMore && historyCursor) {
+            loadHistory(historyCursor);
+        }
+    });
+
     function openChat() {
         panel.classList.remove('hidden');
         panel.classList.add('flex');
@@ -197,8 +242,7 @@
         toggle.setAttribute('aria-expanded', 'true');
         if (!greeted) {
             greeted = true;
-            bubble('Hello! I am the Jostech Assistant. Tell me what you need — I can explain options, compare prices, and even take your order.', false);
-            renderChips(['Prices', 'Delivery', 'Returns', 'Payment', 'Talk to human']);
+            loadHistory(null);
         }
         input.focus();
     }

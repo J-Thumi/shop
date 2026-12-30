@@ -39,4 +39,10 @@ return [
     // Agent loop guardrails (infrastructure, not answers).
     'agent_max_steps' => (int) env('AGENT_MAX_STEPS', 6),
     'agent_history_turns' => (int) env('AGENT_HISTORY_TURNS', 10),
+
+    // Persistent history: guests identified by a 1-year cookie token
+    // (hash stored), merged into the account on login. Messages older
+    // than this many days may be pruned (0 = keep forever).
+    'history_page_size' => (int) env('CHAT_HISTORY_PAGE_SIZE', 20),
+    'history_retention_days' => (int) env('CHAT_HISTORY_RETENTION_DAYS', 730),
 ];

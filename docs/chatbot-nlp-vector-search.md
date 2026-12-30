@@ -433,3 +433,50 @@ reported its number. Homepage and Chungamama checked untouched.
    schema description first — that description *is* the training.
 4. Log unanswered questions (empty retrieval) for a week; that log is
    your catalogue/content roadmap.
+
+
+### Step 15 — Persistent history that survives logout, login and time
+
+Joe asked for WhatsApp behaviour: chat today as a guest, come back
+tomorrow still logged out and the chat is there; log in and it follows
+your account; scroll up to load older messages a page at a time so the
+server is not overloaded on first open.
+
+**Concept — identity without an account.** Before doing so, ensure the
+guest identifier is unguessable and useless if leaked from the database:
+I generate a 64-character random token, put it in a one-year, httpOnly,
+SameSite=Lax cookie, and store only its SHA-256 hash in
+`chat_conversations.guest_token_hash`. The database never holds a token
+that could impersonate a guest.
+
+**Schema.** `chat_conversations` (user_id nullable, guest_token_hash
+unique, last_message_at) and `chat_messages` (conversation, role,
+content, meta JSON for product cards/cart, timestamps), indexed on
+`(chat_conversation_id, id)` — that index is what makes cursor
+pagination fast no matter how old the history gets.
+
+**Merge on login.** When a request arrives authenticated and the browser
+also carries a guest cookie, I adopt the guest conversation into the
+account (or move its messages into the account's existing conversation
+and delete the guest shell). From then on every device logged into that
+account sees the same history; the guest cookie keeps working as a
+pointer to the merged conversation.
+
+**WhatsApp-style loading.** `GET /chatbot/history?limit=20` returns the
+latest 20 messages; scrolling to the top fetches
+`?before_id=<oldest-loaded-id>&limit=20` and prepends, preserving scroll
+position. Cursor pagination (by id) instead of OFFSET means pages never
+skip or repeat messages while new ones arrive, and each query touches
+only 21 rows. The agent's context comes from the same store — the last
+`AGENT_HISTORY_TURNS` turns — so memory survives reloads too, and the
+client no longer sends history at all (server is the source of truth,
+which also stops clients forging assistant turns).
+
+**Privacy and retention.** Order status still requires order number
+plus phone/email — history access alone reveals no orders. Retention is
+`CHAT_HISTORY_RETENTION_DAYS` (default 730, so last year's chats are
+there; 0 keeps forever), enforced by `php artisan chat:prune`.
+
+**Checkpoint.** Chat as a guest, close the browser, reopen tomorrow:
+history loads. Log in: same history, now on the account. Scroll up:
+older pages load 20 at a time.

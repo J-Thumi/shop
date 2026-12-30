@@ -57,9 +57,13 @@ SSE: status → token… → done { reply, products[], cart }
 
 - `POST /chatbot/stream` — SSE `status`, `token`, `done` events (widget).
 - `POST /chatbot/message` — same turn as one JSON response (tests/API).
+- `GET /chatbot/history?limit=20&before_id=` — persistent history page.
 
-Request: `{ "message": "…", "history": [{"role":"user","content":"…"}] }`
-(message ≤ 500 chars, history ≤ 24 turns). CSRF-protected, throttled.
+Request: `{ "message": "…" }` (≤ 500 chars). History is server-side:
+guests are identified by a 1-year httpOnly cookie token (SHA-256 hash
+stored), merged into the account on login, loaded WhatsApp-style
+(latest 20, older pages on scroll-up). CSRF-protected, throttled.
+Retention: `CHAT_HISTORY_RETENTION_DAYS` + `php artisan chat:prune`.
 
 Replies explain in prose with markdown `[label](url)` links woven into
 sentences; product cards supplement the text. The widget escapes the
