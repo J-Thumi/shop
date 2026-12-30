@@ -36,7 +36,7 @@ class ChatConversationResource extends Resource
     {
         return $table
             ->poll('5s')
-            ->modifyQueryUsing(fn (Builder $q) => $q->with(['user', 'assignedAgent'])->withCount('messages'))
+            ->modifyQueryUsing(fn (Builder $query) => $query->with(['user', 'assignedAgent'])->withCount('messages'))
             ->columns([
                 TextColumn::make('id')->label('#')->sortable(),
                 TextColumn::make('state')->badge()
@@ -49,7 +49,7 @@ class ChatConversationResource extends Resource
                     ->formatStateUsing(fn (string $state) => str_replace('_', ' ', $state)),
                 TextColumn::make('customer')
                     ->state(fn (ChatConversation $r) => $r->user?->name ?? $r->user?->email ?? 'Guest')
-                    ->searchable(query: fn (Builder $q, string $search) => $q->whereHas('user',
+                    ->searchable(query: fn (Builder $query, string $search) => $query->whereHas('user',
                         fn ($u) => $u->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%"))),
                 TextColumn::make('assignedAgent.display_name')->label('Agent')->placeholder('—'),
                 TextColumn::make('messages_count')->label('Messages'),
