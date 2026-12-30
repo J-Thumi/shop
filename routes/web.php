@@ -12,6 +12,7 @@ use App\Http\Controllers\CheckoutController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\OrderTrackingController;
 use App\Http\Controllers\Admin\AdminOrderController;
+use App\Http\Controllers\ChatbotController;
 
 
 // Guest Routes
@@ -95,6 +96,11 @@ Route::view('/returns', 'legal.returns')->name('legal.returns');
 // Public storefront routes
 Route::get('/', [ProductController::class, 'index'])->name('products.index');
 Route::get('/products/{product:slug}', [ProductController::class, 'show'])->name('products.show');
+
+// Floating assistant (product Q&A)
+Route::post('/chatbot/message', [ChatbotController::class, 'message'])
+    ->middleware('throttle:30,1')
+    ->name('chatbot.message');
 
 
 
