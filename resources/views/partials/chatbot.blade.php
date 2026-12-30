@@ -1,0 +1,186 @@
+{{-- Jostech Assistant floating chatbot. Vanilla JS, no dependencies. --}}
+<div id="jostech-chatbot" class="fixed bottom-5 right-5 z-[60] font-sans">
+    <button id="jostech-chat-toggle" type="button"
+            aria-label="Open Jostech Assistant chat" aria-expanded="false" aria-controls="jostech-chat-panel"
+            class="flex items-center gap-2 rounded-full bg-zinc-950 text-white pl-4 pr-5 py-3 shadow-2xl hover:bg-zinc-800 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 transition">
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6 text-brand-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.86 9.86 0 01-3.93-.81L3 20l.81-3.93A7.96 7.96 0 013 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/>
+        </svg>
+        <span class="text-sm font-semibold">Ask us</span>
+    </button>
+
+    <section id="jostech-chat-panel" role="dialog" aria-label="Jostech Assistant" aria-hidden="true"
+             class="hidden absolute bottom-[4.5rem] right-0 w-[min(92vw,24rem)] max-h-[min(75vh,34rem)] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl border border-zinc-200">
+        <header class="flex items-center justify-between bg-zinc-950 text-white px-4 py-3">
+            <div>
+                <p class="font-bold text-sm">Jostech Assistant</p>
+                <p class="text-xs text-zinc-400">Product prices, delivery, returns &amp; payment</p>
+            </div>
+            <button id="jostech-chat-close" type="button" aria-label="Close chat"
+                    class="rounded-lg p-1.5 hover:bg-zinc-800 focus:outline-none focus:ring-2 focus:ring-brand-500">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path stroke-linecap="round" d="M6 18L18 6M6 6l12 12"/>
+                </svg>
+            </button>
+        </header>
+
+        <div id="jostech-chat-messages" class="flex-1 overflow-y-auto px-3 py-3 space-y-3 bg-slate-50 text-sm" aria-live="polite"></div>
+
+        <div id="jostech-chat-chips" class="flex flex-wrap gap-1.5 px-3 pb-2 bg-slate-50"></div>
+
+        <form id="jostech-chat-form" class="flex items-center gap-2 border-t border-zinc-200 bg-white p-2.5">
+            <label class="sr-only" for="jostech-chat-input">Ask about a product</label>
+            <input id="jostech-chat-input" type="text" maxlength="500" autocomplete="off"
+                   placeholder="Ask about a product or price…"
+                   class="flex-1 min-w-0 rounded-xl border border-zinc-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-brand-500">
+            <button type="submit" aria-label="Send message"
+                    class="shrink-0 rounded-xl bg-brand-600 text-white px-3.5 py-2 text-sm font-semibold hover:bg-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500">
+                Send
+            </button>
+        </form>
+    </section>
+</div>
+
+<script>
+(function () {
+    var toggle = document.getElementById('jostech-chat-toggle');
+    var panel = document.getElementById('jostech-chat-panel');
+    var closeBtn = document.getElementById('jostech-chat-close');
+    var messages = document.getElementById('jostech-chat-messages');
+    var chips = document.getElementById('jostech-chat-chips');
+    var form = document.getElementById('jostech-chat-form');
+    var input = document.getElementById('jostech-chat-input');
+    var context = {};
+    var greeted = false;
+    var endpoint = @json(url('/chatbot/message'));
+    var csrf = @json(csrf_token());
+
+    function esc(s) {
+        var d = document.createElement('div');
+        d.textContent = s == null ? '' : String(s);
+        return d.innerHTML;
+    }
+
+    function linkify(html) {
+        return html.replace(/(https?:\/\/[^\s<]+)/g, function (u) {
+            return '<a href="' + u + '" target="_blank" rel="noopener noreferrer" class="text-brand-700 underline break-all">' + u + '</a>';
+        });
+    }
+
+    function bubble(text, mine) {
+        var wrap = document.createElement('div');
+        wrap.className = mine ? 'flex justify-end' : 'flex justify-start';
+        var b = document.createElement('div');
+        b.className = mine
+            ? 'max-w-[85%] rounded-2xl rounded-br-sm bg-zinc-950 text-white px-3 py-2'
+            : 'max-w-[85%] rounded-2xl rounded-bl-sm bg-white border border-zinc-200 text-zinc-800 px-3 py-2';
+        b.innerHTML = linkify(esc(text));
+        wrap.appendChild(b);
+        messages.appendChild(wrap);
+        messages.scrollTop = messages.scrollHeight;
+        return wrap;
+    }
+
+    function productCards(products) {
+        if (!products || !products.length) return;
+        var wrap = document.createElement('div');
+        wrap.className = 'space-y-2';
+        products.forEach(function (p) {
+            var a = document.createElement('a');
+            a.href = p.url;
+            a.className = 'flex gap-3 rounded-xl bg-white border border-zinc-200 p-2 hover:border-brand-400 transition';
+            a.innerHTML =
+                '<img src="' + esc(p.image) + '" alt="" loading="lazy" class="w-14 h-14 rounded-lg object-cover bg-slate-100 shrink-0">' +
+                '<span class="min-w-0">' +
+                    '<span class="block font-semibold text-zinc-900 leading-snug">' + esc(p.title) + '</span>' +
+                    '<span class="block text-brand-700 font-bold mt-0.5">' + esc(p.price_formatted) +
+                    (p.regular_price_formatted ? ' <s class="text-zinc-400 font-normal text-xs">' + esc(p.regular_price_formatted) + '</s>' : '') +
+                    '</span>' +
+                    (p.category ? '<span class="block text-xs text-zinc-500">' + esc(p.category) + '</span>' : '') +
+                '</span>';
+            wrap.appendChild(a);
+        });
+        messages.appendChild(wrap);
+        messages.scrollTop = messages.scrollHeight;
+    }
+
+    function renderChips(list) {
+        chips.innerHTML = '';
+        (list || []).forEach(function (label) {
+            var c = document.createElement('button');
+            c.type = 'button';
+            c.textContent = label;
+            c.className = 'rounded-full border border-brand-300 bg-white text-brand-700 text-xs font-semibold px-2.5 py-1 hover:bg-brand-50 focus:outline-none focus:ring-2 focus:ring-brand-500';
+            c.addEventListener('click', function () { send(label); });
+            chips.appendChild(c);
+        });
+    }
+
+    function send(text) {
+        text = (text || '').trim();
+        if (!text) return;
+        bubble(text, true);
+        renderChips([]);
+        var typing = bubble('…', false);
+
+        fetch(endpoint, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': csrf,
+                'X-Requested-With': 'XMLHttpRequest'
+            },
+            body: JSON.stringify({ message: text, context: context })
+        }).then(function (r) {
+            if (!r.ok) throw new Error(r.status);
+            return r.json();
+        }).then(function (data) {
+            typing.remove();
+            bubble(data.reply || 'Sorry, I could not answer that.', false);
+            productCards(data.products);
+            renderChips(data.suggestions);
+            if (data.context) context = data.context;
+        }).catch(function () {
+            typing.remove();
+            bubble('Sorry, something went wrong. Please try again, or use the contact page.', false);
+            renderChips(['Delivery', 'Returns', 'Talk to human']);
+        });
+    }
+
+    function openChat() {
+        panel.classList.remove('hidden');
+        panel.classList.add('flex');
+        panel.setAttribute('aria-hidden', 'false');
+        toggle.setAttribute('aria-expanded', 'true');
+        if (!greeted) {
+            greeted = true;
+            bubble('Hello! Ask me about a product, a price, delivery, payment or returns.', false);
+            renderChips(['Prices', 'Delivery', 'Returns', 'Payment', 'Talk to human']);
+        }
+        input.focus();
+    }
+
+    function closeChat() {
+        panel.classList.add('hidden');
+        panel.classList.remove('flex');
+        panel.setAttribute('aria-hidden', 'true');
+        toggle.setAttribute('aria-expanded', 'false');
+        toggle.focus();
+    }
+
+    toggle.addEventListener('click', function () {
+        panel.classList.contains('hidden') ? openChat() : closeChat();
+    });
+    closeBtn.addEventListener('click', closeChat);
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && !panel.classList.contains('hidden')) closeChat();
+    });
+    form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var text = input.value;
+        input.value = '';
+        send(text);
+    });
+})();
+</script>

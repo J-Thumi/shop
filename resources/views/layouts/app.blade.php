@@ -668,6 +668,8 @@
     }
 </style>
 
+@include('partials.chatbot')
+
 @stack('scripts')
 
 </body>
