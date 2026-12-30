@@ -17,6 +17,11 @@ use Illuminate\Support\Str;
  */
 class ChatbotService
 {
+    public function __construct(private ?VectorSearchService $vectors = null)
+    {
+        $this->vectors ??= app(VectorSearchService::class);
+    }
+
     /** Words that carry no product meaning. */
     private const STOP_WORDS = [
         'the', 'a', 'an', 'and', 'or', 'for', 'with', 'of', 'to', 'in', 'on',
@@ -156,7 +161,7 @@ class ChatbotService
             $category = $this->categoryFromContext($context);
         }
 
-        $products = $this->search($tokens, $category, $budget);
+        $products = $this->hybridSearch($text, $tokens, $category, $budget);
 
         if ($products->isNotEmpty()) {
             $picked = $products->take(4)->values();
@@ -213,6 +218,13 @@ class ChatbotService
         $product = null;
         if (! empty($tokens)) {
             $product = $this->search($tokens)->first();
+        }
+        if (! $product && $query !== '') {
+            $similar = $this->vectors->search(trim($query), 1);
+            $topId = array_key_first($similar);
+            if ($topId && ($similar[$topId] ?? 0) >= 0.6) {
+                $product = Product::with('category')->find($topId);
+            }
         }
         if (! $product && ! empty($context['product'])) {
             $product = Product::with('category')->where('slug', $context['product'])->first();
@@ -327,6 +339,82 @@ class ChatbotService
         }
 
         return $this->result($reply, suggestions: ['Prices', 'Delivery', 'Returns']);
+    }
+
+
+    /**
+     * Hybrid search: keyword ranking merged with pgvector semantic
+     * similarity. Exact keyword/SKU/budget behaviour is preserved; vector
+     * matches surface products for meaning-based questions with little or
+     * no keyword overlap. Falls back to keyword-only if Ollama/pgvector
+     * are unavailable.
+     */
+    private function hybridSearch(string $text, array $tokens, ?Category $category = null, ?float $budget = null): Collection
+    {
+        $keyword = $this->search($tokens, $category, $budget);
+        $similarities = $this->vectors->search($this->enrichQuery($text), 12);
+        if ($similarities === []) {
+            return $keyword;
+        }
+
+        $minSimilarity = (float) config('chatbot.vector_min_similarity', 0.45);
+        $maxKeywordScore = max(1, (int) $keyword->max('chat_score'));
+
+        // Strong exact keyword matches (SKUs, "6 step") should barely be
+        // diluted by semantics; weak keyword results let meaning lead.
+        $keywordWeight = $maxKeywordScore >= 25 ? 0.85 : 0.6;
+        $merged = [];
+        foreach ($keyword as $product) {
+            $similarity = $similarities[$product->id] ?? 0.0;
+            $product->chat_score = $keywordWeight * ($product->chat_score / $maxKeywordScore)
+                + (1 - $keywordWeight) * $similarity;
+            $merged[$product->id] = $product;
+        }
+
+        $vectorOnlyIds = array_filter(
+            array_keys($similarities),
+            fn ($id) => ! isset($merged[$id]) && $similarities[$id] >= $minSimilarity
+        );
+        if ($vectorOnlyIds !== []) {
+            $query = Product::with('category')->whereIn('id', $vectorOnlyIds);
+            if ($category) {
+                $query->where('category_id', $category->id);
+            }
+            if ($budget) {
+                $query->whereRaw('COALESCE(sale_price, regular_price) <= ?', [$budget]);
+            }
+            foreach ($query->get() as $product) {
+                // Slight discount vs keyword hits so exact matches stay on top,
+                // but a strong semantic match still beats weak keyword noise.
+                $product->chat_score = 0.85 * $similarities[$product->id];
+                $merged[$product->id] = $product;
+            }
+        }
+
+        return collect($merged)->sortByDesc('chat_score')->values();
+    }
+
+    /** Expand problem-language into catalogue language for vector search. */
+    private function enrichQuery(string $text): string
+    {
+        $expansions = [
+            'thief' => 'electric fence razor wire burglar alarm security',
+            'thieves' => 'electric fence razor wire burglar alarm security',
+            'compound' => 'electric fence razor wire gate security',
+            'gutter' => 'ladder reach height',
+            'climb' => 'ladder steps reach height',
+            'power my cameras' => 'CCTV power supply unit 12V',
+            'fire' => 'fire extinguisher alarm smoke detector',
+            'dark' => 'solar light floodlight security light',
+        ];
+        $lower = Str::lower($text);
+        foreach ($expansions as $needle => $extra) {
+            if (Str::contains($lower, $needle)) {
+                $text .= ' '.$extra;
+            }
+        }
+
+        return $text;
     }
 
     /** Ranked catalogue search. */
@@ -457,7 +545,7 @@ class ChatbotService
     {
         $words = preg_split('/[^a-z0-9]+/', $lower, -1, PREG_SPLIT_NO_EMPTY) ?: [];
 
-        return array_values(array_filter($words, fn ($w) => (strlen($w) >= 2 && ! (is_numeric($w) && (float) $w >= 1000))
+        return array_values(array_filter($words, fn ($w) => ((strlen($w) >= 2 || is_numeric($w)) && ! (is_numeric($w) && (float) $w >= 1000))
             && ! in_array($w, self::STOP_WORDS, true)));
     }
 
