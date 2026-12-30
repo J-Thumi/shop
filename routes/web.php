@@ -89,6 +89,7 @@ Route::middleware('auth')->group(function () {
 Route::view('/terms', 'legal.terms')->name('legal.terms');
 Route::view('/privacy', 'legal.privacy')->name('legal.privacy');
 Route::view('/contact', 'legal.contact')->name('legal.contact');
+Route::view('/returns', 'legal.returns')->name('legal.returns');
 
 
 // Public storefront routes

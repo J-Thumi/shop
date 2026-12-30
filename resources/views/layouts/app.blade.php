@@ -586,6 +586,11 @@
                             Privacy Policy
                         </a>
                     </li>
+                    <li>
+                        <a href="{{ route('legal.returns') }}" class="hover:text-brand-400 transition">
+                            Return Policy
+                        </a>
+                    </li>
                 </ul>
             </div>
 
