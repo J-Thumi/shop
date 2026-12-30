@@ -85,7 +85,14 @@ on-sale items (rendered struck through).
    number" → contact page link plus WhatsApp link built from
    `config('services.whatsapp.number')` (env `WHATSAPP_PHONE_NUMBER_ID`).
    No number is hard-coded in the chatbot.
-2. **Greeting / thanks** — English and Swahili greetings (`habari`, `jambo`,
+2. **Product detail** — "more info", "details", "tell me about", "specs",
+   "features of", "describe" + a product reference returns rich text detail
+   (title, price/sale saving, availability, category, brand, SKU, cleaned
+   short + long description, key features, product link) plus the product
+   card. Price/currency/category noise in a pasted card line
+   ("… KSh 1,500.00 Cctv") is stripped before matching, and a bare
+   "more info" follow-up uses the last shown product from context.
+3. **Greeting / thanks** — English and Swahili greetings (`habari`, `jambo`,
    `sasa`, `asante`).
 3. **Returns & warranty** — mirrors `/returns`: 7-day unused returns, 48-hour
    reporting for faulty/damaged/wrong items, refunds in 3–5 business days.
@@ -199,6 +206,8 @@ Backups from the first deploy: `/root/shop-chatbot-backup-20261230/`
 | `delivery` / `returns` / `how do I pay` | Policy answers matching site pages |
 | `talk to human` | Contact page + WhatsApp link from config |
 | `Prices` chip | Prompts for a product name with examples |
+| `More info on CCTV Power Supply Unit 12V 10 Amps KSh 1,500.00 Cctv` | Rich text detail for that product (price, availability, category, description, features, link) + card |
+| `more info` (after a search) | Detail for the last shown product from context |
 | gibberish / `<script>…` | Safe fallback / treated as plain text, no injection |
 
 Homepage contains the widget; product, returns and Chungamama pages verified
