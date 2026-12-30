@@ -4,21 +4,21 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <title>@yield('meta_title', config('app.name', 'JosTech') . ' | Security, Networking & Technical Equipment in Kenya')</title>
+    <title>@yield('meta_title', config('app.name', 'Jostech Shop') . ' | Security, Networking & Technical Equipment in Kenya')</title>
 
-    <meta name="description" content="@yield('meta_description', 'Browse security, CCTV, access control, electric fencing, networking, fire safety and technical equipment from ' . config('app.name') . ' Kenya.')">
+    <meta name="description" content="@yield('meta_description', 'Browse security, CCTV, access control, electric fencing, networking, fire safety and technical equipment from ' . config('app.name') . '.')">
     <meta name="robots" content="@yield('meta_robots', 'index, follow')">
     <link rel="canonical" href="@yield('canonical_url', url()->current())">
 
     <meta property="og:type" content="@yield('og_type', 'website')">
-    <meta property="og:site_name" content="{{ config('app.name', 'JosTech') }}">
-    <meta property="og:title" content="@yield('meta_title', config('app.name', 'JosTech'))">
+    <meta property="og:site_name" content="{{ config('app.name', 'Jostech Shop') }}">
+    <meta property="og:title" content="@yield('meta_title', config('app.name', 'Jostech Shop'))">
     <meta property="og:description" content="@yield('meta_description', 'Security, networking and technical equipment in Kenya.')">
     <meta property="og:url" content="{{ url()->current() }}">
     <meta property="og:image" content="@yield('og_image', asset('images/og-default.jpg'))">
 
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="@yield('meta_title', config('app.name', 'JosTech'))">
+    <meta name="twitter:title" content="@yield('meta_title', config('app.name', 'Jostech Shop'))">
     <meta name="twitter:description" content="@yield('meta_description', 'Security, networking and technical equipment in Kenya.')">
     <meta name="twitter:image" content="@yield('og_image', asset('images/og-default.jpg'))">
 
@@ -138,7 +138,7 @@
 
                 <div class="leading-none">
                     <div class="text-xl font-extrabold tracking-tight text-zinc-950">
-                        {{ config('app.name', 'JosTech') }}
+                        {{ config('app.name', 'Jostech Shop') }}
                     </div>
                     <div class="text-[9px] uppercase tracking-[0.18em] text-zinc-400 mt-1">
                         Technology & Equipment
@@ -525,7 +525,7 @@
                    target="_blank"
                    rel="noopener noreferrer"
                    class="inline-flex items-center gap-2 mt-5 text-sm font-semibold text-white hover:text-brand-400 transition">
-                    Talk to {{ config('app.name', 'JosTech') }}
+                    Talk to {{ config('app.name', 'Jostech Shop') }}
                     <span aria-hidden="true">→</span>
                 </a>
             </div>
@@ -614,7 +614,7 @@
                            target="_blank"
                            rel="noopener noreferrer"
                            class="text-zinc-200 hover:text-brand-400 transition">
-                            Chat with {{ config('app.name', 'JosTech') }}
+                            Chat with {{ config('app.name', 'Jostech Shop') }}
                         </a>
                     </div>
 
@@ -635,7 +635,7 @@
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div class="min-h-16 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-zinc-500">
                 <p>
-                    © {{ date('Y') }} {{ config('app.name', 'JosTech') }}. All rights reserved.
+                    © {{ date('Y') }} {{ config('app.name', 'Jostech Shop') }}. All rights reserved.
                 </p>
                 <p>
                     Security, networking & technical equipment in Kenya.
