@@ -510,3 +510,40 @@ via `aria-live="polite"`, and disables animation under
 `prefers-reduced-motion`. Lesson: perceived latency is a design
 material — honest stages plus streaming turned a 60-second wait into
 watching an assistant work.
+
+### Step 17 — Human takeover and the Filament support inbox
+
+Joe: *"a human can takeover the conversation in the chat, not on
+WhatsApp… alert an admin, create admin dashboard for this maybe using
+Filament from scratch… the user must also know who they are texting
+with, Josphat, John etc, they should also be stored in db."*
+
+**Agents are data.** `support_agents` links a user account to a display
+name, title, avatar, availability and last-seen. Josphat is seeded from
+the admin user; adding John is a row in the dashboard, not a deploy.
+
+**State machine.** Each conversation is `ai`, `waiting_human`, `human`
+or `resolved`, with `assigned_agent_id`. "Talk to human" (chip or the
+agent's own `request_human` tool) flips state, writes a system message,
+and alerts every available agent three ways: Filament database
+notification, email, and the red waiting-count badge on the Support
+Chats menu. While waiting/human the AI stops answering — the customer
+is talking to a person now. Messages record `support_agent_id`, so the
+widget header and bubbles show exactly who is speaking: "Jostech
+Assistant (AI)" vs "Josphat • Support" with initials avatar and online
+dot. The widget polls every 4s for human replies and state changes;
+the dashboard thread polls too, so both sides feel live without
+websockets.
+
+**Filament from scratch.** `composer require filament/filament` +
+`php artisan filament:install --panels` gave `/admin` with login;
+I added resources for Support Chats (badge, filters, thread view with
+reply/take-over/return-to-AI/resolve), Support Agents CRUD, and
+read-only Products/Orders. Panel access is gated in
+`User::canAccessPanel()`: admins and registered support agents only.
+Sending a reply from the dashboard automatically takes over the chat
+and writes "Josphat joined the chat" into the customer's widget.
+
+**Checkpoint.** As a guest, tap Talk to human → dashboard badge lights
+up → reply as Josphat → widget header flips to "Josphat • Support" and
+the reply appears with his name → Return to AI → header flips back.

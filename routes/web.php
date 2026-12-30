@@ -107,6 +107,12 @@ Route::post('/chatbot/stream', [ChatbotController::class, 'stream'])
 Route::get('/chatbot/history', [ChatbotController::class, 'history'])
     ->middleware('throttle:60,1')
     ->name('chatbot.history');
+Route::post('/chatbot/human', [ChatbotController::class, 'human'])
+    ->middleware('throttle:10,1')
+    ->name('chatbot.human');
+Route::get('/chatbot/poll', [ChatbotController::class, 'poll'])
+    ->middleware('throttle:120,1')
+    ->name('chatbot.poll');
 
 
 

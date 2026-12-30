@@ -28,8 +28,21 @@ class ChatbotService
      * @param  null|callable(string, mixed): void  $onEvent  (event, data) for streaming UI
      * @return array{reply: string, products: array, cart: array}
      */
-    public function answer(string $message, array $history = [], ?callable $onEvent = null): array
+    public function answer(string $message, array $history = [], ?callable $onEvent = null, $conversation = null): array
     {
+        $this->tools->conversation = $conversation;
+
+        // Deterministic confirmation gate: a prepared summary plus an
+        // explicit yes executes create_order server-side; the model then
+        // explains the result. This prevents prepare/confirm loops.
+        if (session('agent_pending_order')
+            && preg_match('/\b(yes|yeah|yep|confirm|confirmed|place (the )?order|go ahead|proceed|ndio|sawa|ok|okay)\b/i', $message)) {
+            if ($onEvent) {
+                $onEvent('status', 'Placing your order');
+            }
+            $orderResult = $this->tools->execute('create_order', ['confirmed' => true], $message);
+            $history[] = ['role' => 'assistant', 'content' => 'Order tool result: '.json_encode($orderResult)];
+        }
         $messages = [['role' => 'system', 'content' => $this->systemPrompt()]];
         $cart = $this->tools->execute('view_cart', [], '');
         $messages[] = ['role' => 'system', 'content' => 'Current cart state (server truth): '.json_encode($cart)];
@@ -194,6 +207,7 @@ class ChatbotService
             'prepare_order' => 'Calculating your order total',
             'create_order' => 'Placing your order',
             'get_order_status' => 'Checking your order status',
+            'request_human' => 'Alerting a human agent',
             default => 'Working on it',
         };
     }

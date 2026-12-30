@@ -11,6 +11,8 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Database\Eloquent\Relations\HasMany;
     use Illuminate\Database\Eloquent\Relations\HasOne;
+use Filament\Models\Contracts\FilamentUser;
+use Filament\Panel;
 #[Fillable(['uuid',
         'name',
         'email',
@@ -21,7 +23,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
         'google_avatar',
         'terms_accepted_at',])]
 #[Hidden(['password', 'remember_token'])]
-class User extends Authenticatable
+class User extends Authenticatable implements FilamentUser
 {
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable;
@@ -47,6 +49,17 @@ class User extends Authenticatable
     public function orders(): HasMany
     {
         return $this->hasMany(Order::class);
+    }
+
+    public function canAccessPanel(Panel $panel): bool
+    {
+        return $this->role === 'admin'
+            || $this->supportAgent()->exists();
+    }
+
+    public function supportAgent(): HasOne
+    {
+        return $this->hasOne(SupportAgent::class);
     }
 
     public function isAdmin(): bool

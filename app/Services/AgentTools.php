@@ -78,6 +78,7 @@ class AgentTools
                 ['confirmed' => ['type' => 'boolean']], ['confirmed']),
             $fn('get_order_status', 'Check an order by order number plus the phone or email used on the order.',
                 ['order_number' => $str, 'phone_or_email' => $str], ['order_number', 'phone_or_email']),
+            $fn('request_human', 'Hand the conversation to a human support agent in this chat. Call when the customer asks for a human or you cannot help.', []),
         ];
     }
 
@@ -95,6 +96,7 @@ class AgentTools
             'prepare_order' => $this->prepareOrder($args),
             'create_order' => $this->createOrder((bool) ($args['confirmed'] ?? false), $lastUserMessage),
             'get_order_status' => $this->orderStatus((string) ($args['order_number'] ?? ''), (string) ($args['phone_or_email'] ?? '')),
+            'request_human' => $this->requestHuman(),
             default => ['error' => "Unknown tool {$name}"],
         };
     }
@@ -363,6 +365,18 @@ class AgentTools
                 'title' => $i->product_title, 'quantity' => $i->quantity,
             ])->all(),
         ];
+    }
+
+    public ?\App\Models\ChatConversation $conversation = null;
+
+    private function requestHuman(): array
+    {
+        if (! $this->conversation) {
+            return ['error' => 'No conversation context.'];
+        }
+        $payload = app(HandoffService::class)->requestHuman($this->conversation);
+
+        return ['handoff' => $payload, 'note' => 'Tell the customer a human has been alerted and will join this chat.'];
     }
 
     // ---- search internals (retrieval, not answers) ---------------------

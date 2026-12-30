@@ -12,9 +12,14 @@
     <section id="jostech-chat-panel" role="dialog" aria-label="Jostech Assistant" aria-hidden="true"
              class="hidden absolute bottom-[4.5rem] right-0 w-[min(92vw,24rem)] max-h-[min(75vh,34rem)] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl border border-zinc-200">
         <header class="flex items-center justify-between bg-zinc-950 text-white px-4 py-3">
-            <div>
-                <p class="font-bold text-sm">Jostech Assistant</p>
-                <p class="text-xs text-zinc-400">Ask, compare, and even order — I can help</p>
+            <div class="flex items-center gap-2.5 min-w-0">
+                <span id="jostech-chat-avatar" class="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-600 text-xs font-bold">AI
+                    <span id="jostech-chat-dot" class="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-zinc-950"></span>
+                </span>
+                <div class="min-w-0">
+                    <p id="jostech-chat-name" class="font-bold text-sm truncate">Jostech Assistant (AI)</p>
+                    <p id="jostech-chat-sub" class="text-xs text-zinc-400 truncate">Ask, compare, and even order</p>
+                </div>
             </div>
             <button id="jostech-chat-close" type="button" aria-label="Close chat"
                     class="rounded-lg p-1.5 hover:bg-zinc-800 focus:outline-none focus:ring-2 focus:ring-brand-500">
@@ -65,6 +70,9 @@
     var historyCursor = null;
     var historyHasMore = false;
     var loadingHistory = false;
+    var lastMessageId = 0;
+    var chatState = 'ai';
+    var pollTimer = null;
     var endpoint = @json(url('/chatbot/stream'));
     var csrf = @json(csrf_token());
 
@@ -132,7 +140,7 @@
             c.type = 'button';
             c.textContent = label;
             c.className = 'rounded-full border border-brand-300 bg-white text-brand-700 text-xs font-semibold px-2.5 py-1 hover:bg-brand-50 focus:outline-none focus:ring-2 focus:ring-brand-500';
-            c.addEventListener('click', function () { send(label); });
+            c.addEventListener('click', function () { label === 'Talk to human' ? requestHuman() : send(label); });
             chips.appendChild(c);
         });
     }
@@ -196,7 +204,13 @@
                             body.innerHTML = renderReply(replyText);
                             messages.scrollTop = messages.scrollHeight;
                         } else if (event === 'done') {
+                            applyState(payload);
                             replyText = payload.reply || replyText;
+                            if (!replyText && (payload.state === 'human' || payload.state === 'waiting_human')) {
+                                typing.remove();
+                                pollNew();
+                                return;
+                            }
                             body.innerHTML = renderReply(replyText || 'Sorry, I could not answer that.');
                             productCards(payload.products);
                             renderChips(['Delivery', 'Returns', 'View my cart', 'Talk to human']);
@@ -212,6 +226,65 @@
         });
     }
 
+    function applyState(data) {
+        if (!data || !data.state) return;
+        chatState = data.state;
+        var nameEl = document.getElementById('jostech-chat-name');
+        var subEl = document.getElementById('jostech-chat-sub');
+        var avatarEl = document.getElementById('jostech-chat-avatar');
+        var dotEl = document.getElementById('jostech-chat-dot');
+        if (data.state === 'human' && data.agent) {
+            nameEl.textContent = data.agent.name + ' • ' + data.agent.title;
+            subEl.textContent = data.agent.online ? 'Online now' : 'Support agent';
+            avatarEl.firstChild.textContent = data.agent.initials;
+            dotEl.className = 'absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-zinc-950 ' + (data.agent.online ? 'bg-emerald-400' : 'bg-zinc-500');
+        } else if (data.state === 'waiting_human') {
+            nameEl.textContent = 'Connecting you to a human…';
+            subEl.textContent = 'An agent has been alerted';
+            avatarEl.firstChild.textContent = '…';
+        } else {
+            nameEl.textContent = 'Jostech Assistant (AI)';
+            subEl.textContent = 'Ask, compare, and even order';
+            avatarEl.firstChild.textContent = 'AI';
+            dotEl.className = 'absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-zinc-950';
+        }
+    }
+
+    function pollNew() {
+        fetch(@json(url('/chatbot/poll')) + '?after_id=' + lastMessageId, { headers: { 'Accept': 'application/json' } })
+            .then(function (r) { return r.json(); })
+            .then(function (data) {
+                applyState(data);
+                (data.messages || []).forEach(function (m) {
+                    if (m.id <= lastMessageId) return;
+                    lastMessageId = m.id;
+                    if (m.role === 'user') return;
+                    if (m.kind === 'system') {
+                        var w = document.createElement('div');
+                        w.className = 'flex justify-center';
+                        w.innerHTML = '<span class="rounded-full bg-zinc-200 text-zinc-600 text-xs px-3 py-1 text-center">' + esc(m.content) + '</span>';
+                        messages.appendChild(w);
+                    } else {
+                        var wrap = bubble('', false);
+                        wrap.firstChild.innerHTML = (m.agent_name ? '<span class="block text-xs font-bold text-brand-700 mb-0.5">' + esc(m.agent_name) + '</span>' : '') + renderReply(m.content);
+                        if (m.products && m.products.length) productCards(m.products);
+                    }
+                    messages.scrollTop = messages.scrollHeight;
+                });
+            }).catch(function () {});
+    }
+
+    function requestHuman() {
+        fetch(@json(url('/chatbot/human')), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf },
+            body: '{}'
+        }).then(function (r) { return r.json(); }).then(function (data) {
+            applyState(data);
+            pollNew();
+        }).catch(function () {});
+    }
+
     // Persistent history, WhatsApp-style: latest 20 on open,
     // older pages of 20 when scrolling to the top.
     function loadHistory(beforeId) {
@@ -225,14 +298,23 @@
                 historyCursor = data.next_cursor;
                 var oldHeight = messages.scrollHeight;
                 var frag = document.createDocumentFragment();
+                applyState(data);
                 (data.messages || []).forEach(function (m) {
+                    if (m.id > lastMessageId) lastMessageId = m.id;
                     var wrap = document.createElement('div');
                     wrap.className = m.role === 'user' ? 'flex justify-end' : 'flex justify-start';
                     var b = document.createElement('div');
                     b.className = m.role === 'user'
                         ? 'max-w-[85%] rounded-2xl rounded-br-sm whitespace-pre-line bg-zinc-950 text-white px-3 py-2'
                         : 'max-w-[85%] rounded-2xl rounded-bl-sm whitespace-pre-line bg-white border border-zinc-200 text-zinc-800 px-3 py-2';
-                    b.innerHTML = m.role === 'user' ? esc(m.content) : renderReply(m.content);
+                    if (m.kind === 'system') {
+                        wrap.className = 'flex justify-center';
+                        b.className = 'rounded-full bg-zinc-200 text-zinc-600 text-xs px-3 py-1 text-center';
+                        b.textContent = m.content;
+                    } else {
+                        b.innerHTML = (m.agent_name ? '<span class="block text-xs font-bold text-brand-700 mb-0.5">' + esc(m.agent_name) + '</span>' : '')
+                            + (m.role === 'user' ? esc(m.content) : renderReply(m.content));
+                    }
                     wrap.appendChild(b);
                     frag.appendChild(wrap);
                 });
@@ -266,6 +348,7 @@
         if (!greeted) {
             greeted = true;
             loadHistory(null);
+            pollTimer = setInterval(pollNew, 4000);
         }
         input.focus();
     }
