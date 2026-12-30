@@ -2,10 +2,10 @@
 
 A floating chat widget on every storefront page that answers product, price,
 delivery, payment and returns questions from the live catalogue. It uses
-deterministic retrieval logic (no external LLM, no API keys, no per-message
-cost), so prices and availability text always match the database. The service
-is structured so an LLM provider can be plugged in later behind the same
-endpoint contract.
+deterministic retrieval logic plus free, self-hosted semantic search
+(Ollama embeddings + pgvector — no paid APIs, no per-message cost), so prices
+and availability text always match the database. Teaching-style deep dive:
+[chatbot-nlp-vector-search.md](chatbot-nlp-vector-search.md).
 
 ## Architecture
 
@@ -20,6 +20,8 @@ ChatbotService::answer()
         ├── Category resolution (name, slug, distinctive word)
         ├── Budget parsing ("under 10000", "below 5k")
         ├── Ranked product search over the products table
+        ├── Semantic search (Ollama nomic-embed-text → pgvector chunks)
+        │     merged hybrid-style with keyword scores
         └── Human handoff (contact page + WhatsApp from config)
         ▼
 JSON { reply, products[], suggestions[], context{} }
@@ -35,6 +37,12 @@ JSON { reply, products[], suggestions[], context{} }
 | `resources/views/layouts/app.blade.php` | One line: `@include('partials.chatbot')` before `@stack('scripts')` |
 | `routes/web.php` | `POST /chatbot/message` named `chatbot.message`, throttled |
 | `docs/chatbot.md` | This document |
+| `app/Services/EmbeddingService.php` | Ollama `/api/embed` client (fails soft) |
+| `app/Services/VectorSearchService.php` | pgvector schema/upsert/cosine search (fails soft) |
+| `app/Console/Commands/IndexChatbotVectors.php` | `chatbot:index` chunk+embed pipeline |
+| `config/chatbot.php` | Ollama/vector env config |
+| `docker-compose.yml` | Local stack incl. Ollama model auto-pull |
+| `docs/chatbot-nlp-vector-search.md` | Teaching-style NLP/vector deep dive |
 
 ## Endpoint contract
 
@@ -158,9 +166,29 @@ Answers must stay in sync with these pages; update the service when they change:
   are linkified after escaping. Product cards link to the product page.
 - No dependencies: Tailwind classes already in the layout plus vanilla JS.
 
+## Semantic search (NLP/vector) operations
+
+- Model: `nomic-embed-text` (768 dims) in the server's Ollama service;
+  vectors in dedicated `shopvectors` service (`pgvector/pgvector:pg14`,
+  database `jostech_shop_vectors`, HNSW cosine index). The main Postgres
+  image lacks pgvector binaries, hence the separate service — Chungamama's
+  database is never touched.
+- Index/reindex: `php artisan chatbot:index` (add `--fresh` to rebuild).
+  Per product: title, short-description, ~500-char description (80 overlap)
+  and features chunks. Re-runnable; each product's chunks replace atomically.
+- Hybrid merge: keyword hit `0.7×normalised keyword + 0.3×similarity`;
+  vector-only hit `0.85×similarity`, minimum similarity 0.45.
+- Failure mode: Ollama/pgvector down or slow (>3s embed timeout) → silent
+  keyword-only fallback; chat never errors.
+- Local dev: `docker compose up --build` (Ollama model auto-pulled), then
+  `docker compose exec app php artisan chatbot:index`.
+
 ## Config and environment
 
-No new env vars. Optional existing ones it reads:
+Chatbot/vector env vars (see `config/chatbot.php`): `OLLAMA_URL`,
+`EMBED_MODEL`, `EMBED_DIMENSIONS`, `EMBED_TIMEOUT`, `VECTOR_DB_HOST`,
+`VECTOR_DB_PORT`, `VECTOR_DB_DATABASE`, `VECTOR_DB_USERNAME`,
+`VECTOR_DB_PASSWORD`, `VECTOR_MIN_SIMILARITY`. Also reads:
 
 - `WHATSAPP_PHONE_NUMBER_ID` — WhatsApp handoff number (via
   `config/services.php`); if empty, handoff shows the contact page only.
