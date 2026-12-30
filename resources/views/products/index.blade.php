@@ -1,9 +1,7 @@
 @extends('layouts.app')
 
 @php
-    $seoCategory = request()->filled('category')
-        ? $categories->firstWhere('slug', request('category'))
-        : null;
+    $seoCategory = $selectedCategory ?? null;
 @endphp
 
 @section('meta_title', $seoCategory
@@ -149,7 +147,7 @@
                         <input
                             type="hidden"
                             name="category"
-                            value="{{ request('category') }}"
+                            value="{{ $selectedCategory->slug ?? request('category') }}"
                         >
                     @endif
 
@@ -249,7 +247,7 @@
                     @endif
 
                     @if(request('category'))
-                        <input type="hidden" name="category" value="{{ request('category') }}">
+                        <input type="hidden" name="category" value="{{ $selectedCategory->slug ?? request('category') }}">
                     @endif
 
                     @if(request('min_price'))
@@ -380,7 +378,7 @@
                                                 type="radio"
                                                 name="category"
                                                 value="{{ $cat->slug }}"
-                                                @checked(request('category') === $cat->slug)
+                                                @checked(($selectedCategory->slug ?? null) === $cat->slug)
                                                 class="w-4 h-4 mt-0.5 accent-brand-600"
                                             >
 
@@ -599,7 +597,7 @@
 
                                 Category:
                                 <strong class="text-zinc-900">
-                                    {{ optional($categories->firstWhere('slug', request('category')))->name ?? request('category') }}
+                                    {{ $selectedCategory->name ?? request('category') }}
                                 </strong>
 
                             </span>
@@ -1053,7 +1051,7 @@
                                         type="radio"
                                         name="category"
                                         value="{{ $cat->slug }}"
-                                        @checked(request('category') === $cat->slug)
+                                        @checked(($selectedCategory->slug ?? null) === $cat->slug)
                                         class="w-4 h-4 accent-brand-600"
                                     >
 

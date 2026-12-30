@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Category;
 use App\Models\Product;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 
 class ProductController extends Controller
 {
@@ -24,23 +25,25 @@ class ProductController extends Controller
             });
         }
 
-        // Filter by category slug or ID
+        // Filter by category: accept ID, slug, or display name
+        // (Google/sitemap links use slugs, shoppers may arrive with
+        // names like "Networking Products & Accessories").
+        $selectedCategory = null;
         if ($request->filled('category')) {
-            $categoryParam = $request->input('category');
-            
-            $query->whereHas('category', function ($q) use ($categoryParam) {
-                if (is_numeric($categoryParam)) {
-                    $q->where('id', $categoryParam);
-                } else {
-                    $q->where('slug', $categoryParam);
-                }
-            });
+            $selectedCategory = $this->resolveCategory((string) $request->input('category'));
+
+            if ($selectedCategory) {
+                $query->where('category_id', $selectedCategory->id);
+            } else {
+                // Unknown category: show the empty state, not everything.
+                $query->whereRaw('1 = 0');
+            }
         }
 
         $products = $query->latest()->paginate(12)->withQueryString();
         $categories = Category::withCount('products')->get();
 
-        return view('products.index', compact('products', 'categories'));
+        return view('products.index', compact('products', 'categories', 'selectedCategory'));
     }
 
     /**
@@ -67,5 +70,47 @@ class ProductController extends Controller
             ->get();
 
         return view('products.show', compact('product', 'relatedProducts'));
+    }
+
+    /**
+     * Resolve a category filter value given as an ID, a slug
+     * ("networking-products-accessories"), or a display name
+     * ("Networking Products & Accessories"), ignoring case,
+     * spacing, punctuation and the word "and".
+     */
+    protected function resolveCategory(string $param): ?Category
+    {
+        if (is_numeric($param)) {
+            return Category::find((int) $param);
+        }
+
+        $normalize = fn (string $value): string => Str::slug(
+            preg_replace('/\band\b/i', ' ', str_replace('&', ' ', $value))
+        );
+
+        $needle = $normalize($param);
+        if ($needle === '') {
+            return null;
+        }
+
+        $categories = Category::all();
+
+        // Exact slug or normalized name match.
+        $match = $categories->first(
+            fn (Category $c) => $normalize($c->slug) === $needle
+                || $normalize($c->name) === $needle
+        );
+        if ($match) {
+            return $match;
+        }
+
+        // Partial slug/name ("networking-products") when it
+        // points at exactly one category.
+        $partial = $categories->filter(
+            fn (Category $c) => str_starts_with($normalize($c->slug), $needle . '-')
+                || str_starts_with($normalize($c->name), $needle . '-')
+        );
+
+        return $partial->count() === 1 ? $partial->first() : null;
     }
 }

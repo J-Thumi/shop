@@ -461,7 +461,7 @@
 
                         @if($categoryName)
                             <a href="{{ route('products.index', ['category' => $categoryValue]) }}"
-                               class="shrink-0 text-xs font-medium transition-colors {{ request('category') == $categoryValue ? 'text-brand-600' : 'text-zinc-600 hover:text-brand-600' }}">
+                               class="shrink-0 text-xs font-medium transition-colors {{ ($selectedCategory->slug ?? request('category')) == $categoryValue ? 'text-brand-600' : 'text-zinc-600 hover:text-brand-600' }}">
                                 {{ $categoryName }}
                             </a>
                         @endif
